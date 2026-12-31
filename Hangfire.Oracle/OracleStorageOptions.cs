@@ -6,6 +6,7 @@ namespace TH.Hangfire.Oracle
     public class OracleStorageOptions
     {
         private TimeSpan _queuePollInterval;
+        private TimeSpan _invisibilityTimeout;
 
         public OracleStorageOptions()
         {
@@ -48,8 +49,24 @@ namespace TH.Hangfire.Oracle
 
         public int? DashboardJobListLimit { get; set; }
         public TimeSpan TransactionTimeout { get; set; }
-        [Obsolete("Does not make sense anymore. Background jobs re-queued instantly even after ungraceful shutdown now. Will be removed in 2.0.0.")]
-        public TimeSpan InvisibilityTimeout { get; set; }
+
+        /// <summary>
+        /// How long a fetched job stays hidden from other workers without being renewed. The worker renews it
+        /// while the job runs, so this is the time until the job of a crashed worker is fetched again.
+        /// </summary>
+        public TimeSpan InvisibilityTimeout
+        {
+            get => _invisibilityTimeout;
+            set
+            {
+                if (value <= TimeSpan.Zero)
+                {
+                    throw new ArgumentException($"The InvisibilityTimeout property value should be positive. Given: {value}.", nameof(value));
+                }
+
+                _invisibilityTimeout = value;
+            }
+        }
 
         public string SchemaName { get; set; }
     }

@@ -74,6 +74,7 @@ Description of optional parameters:
 - `PrepareSchemaIfNecessary` - if set to `true`, it creates the database tables and upgrades existing ones. Default is `true`.
 - `DashboardJobListLimit` - dashboard job list limit. Default is 50000.
 - `TransactionTimeout` - transaction timeout. Default is 1 minute.
+- `InvisibilityTimeout` - how long a job stays reserved for a worker that stopped renewing it, for example after a crash. Then another worker processes it. Running jobs are renewed five times in this period, so they can take longer than it. Default is 30 minutes.
 - `SchemaName` - schema name. Default is empty
 
 ### Distributed locks
