@@ -12,12 +12,12 @@
 		<RepositoryUrl>https://github.com/fsbflavio/Hangfire.Oracle</RepositoryUrl>
 		<Copyright>Copyright 2025</Copyright>
 		<PackageTags>Hangfire Oracle Hangfire.Oracle Hangfire.Oracle.Core</PackageTags>
-		<Version>1.8.21</Version>
-		<AssemblyVersion>1.8.21.2</AssemblyVersion>
+		<Version>1.8.25</Version>
+		<AssemblyVersion>1.8.25.0</AssemblyVersion>
 		<AssemblyName>Hangfire.Oracle</AssemblyName>
 		<RootNamespace>Hangfire.Oracle</RootNamespace>
 		<PackageReleaseNotes>Remove net6.0: use net48 or net8.0. Update Hangfire.Core, Dapper and the Oracle drivers.</PackageReleaseNotes>
-		<PackageVersion>1.8.21.2</PackageVersion>
+		<PackageVersion>1.8.25.0</PackageVersion>
 	</PropertyGroup>
 	<ItemGroup>
 		<None Remove="Install.sql" />
