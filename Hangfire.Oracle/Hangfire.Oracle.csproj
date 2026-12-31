@@ -22,10 +22,15 @@
 	<ItemGroup>
 		<None Remove="Install.sql" />
 		<None Remove="InstallIndexes.sql" />
+		<None Remove="UpgradeDistributedLock.sql" />
 	</ItemGroup>
 	<ItemGroup>
 		<EmbeddedResource Include="InstallIndexes.sql" />
 		<EmbeddedResource Include="Install.sql" />
+		<EmbeddedResource Include="UpgradeDistributedLock.sql" />
+	</ItemGroup>
+	<ItemGroup>
+		<InternalsVisibleTo Include="Hangfire.Oracle.Tests" />
 	</ItemGroup>
 	<ItemGroup>
 		<None Include="nuget\README.md" Pack="true" PackagePath="\" />
@@ -42,6 +47,7 @@
 	<ItemGroup Condition=" '$(TargetFramework)' == 'net48' ">
 		<PackageReference Include="Oracle.ManagedDataAccess" Version="23.9.1" />
 		<PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
+		<Reference Include="System.Transactions" />
 	</ItemGroup>
 
 	<ItemGroup>

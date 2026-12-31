@@ -37,37 +37,34 @@ namespace TH.Hangfire.Oracle.JobQueue
 
                 try
                 {
-                    using (new OracleDistributedLock(_storage, "JobQueue", TimeSpan.FromSeconds(30)))
-                    {
-                        var token = Guid.NewGuid().ToString();
+                    var token = Guid.NewGuid().ToString();
 
-                        var nUpdated = connection.Execute(@"
+                    var nUpdated = connection.Execute(@"
 UPDATE HF_JOB_QUEUE
    SET FETCHED_AT = SYS_EXTRACT_UTC (SYSTIMESTAMP), FETCH_TOKEN = :FETCH_TOKEN
  WHERE (FETCHED_AT IS NULL OR FETCHED_AT < SYS_EXTRACT_UTC (SYSTIMESTAMP) + numToDSInterval(:TIMEOUT, 'second' )) AND (QUEUE IN :QUEUES) AND ROWNUM = 1
 ",
-                            new
-                            {
-                                QUEUES = queues,
-                                TIMEOUT = _options.InvisibilityTimeout.Negate().TotalSeconds,
-                                FETCH_TOKEN = token
-                            });
-
-                        if (nUpdated != 0)
+                        new
                         {
-                            fetchedJob =
-                                connection
-                                    .QuerySingle<FetchedJob>(
-                                        @"
+                            QUEUES = queues,
+                            TIMEOUT = _options.InvisibilityTimeout.Negate().TotalSeconds,
+                            FETCH_TOKEN = token
+                        });
+
+                    if (nUpdated != 0)
+                    {
+                        fetchedJob =
+                            connection
+                                .QuerySingle<FetchedJob>(
+                                    @"
  SELECT ID as Id, JOB_ID as JobId, QUEUE as Queue
    FROM HF_JOB_QUEUE
   WHERE FETCH_TOKEN = :FETCH_TOKEN
 ",
-                                        new
-                                        {
-                                            FETCH_TOKEN = token
-                                        });
-                        }
+                                    new
+                                    {
+                                        FETCH_TOKEN = token
+                                    });
                     }
                 }
                 catch (DbException ex)

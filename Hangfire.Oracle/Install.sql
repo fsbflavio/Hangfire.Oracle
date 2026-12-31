@@ -67,12 +67,18 @@ ALTER TABLE HF_AGGREGATED_COUNTER ADD CONSTRAINT HF_AGGREGATED_COUNTER_KEY UNIQU
 -- Table structure for `DistributedLock`
 -- ----------------------------
 
-CREATE TABLE HF_DISTRIBUTED_LOCK ("RESOURCE" NVARCHAR2 (100), CREATED_AT TIMESTAMP (4))
+-- Versions up to 1.8.21.1 do not fill or renew EXPIRE_AT, so the default gives their locks a longer fixed lease.
+CREATE TABLE HF_DISTRIBUTED_LOCK ("RESOURCE" NVARCHAR2 (100)
+                                      ,CREATED_AT   TIMESTAMP (4)
+                                      ,OWNER_ID     NVARCHAR2 (100)
+                                      ,EXPIRE_AT    TIMESTAMP (4) DEFAULT SYS_EXTRACT_UTC (SYSTIMESTAMP) + INTERVAL '5' MINUTE NOT NULL)
 LOGGING
 NOCOMPRESS
 NOCACHE
 NOPARALLEL
 MONITORING;
+
+ALTER TABLE HF_DISTRIBUTED_LOCK ADD CONSTRAINT HF_DISTRIBUTED_LOCK_RESOURCE UNIQUE ("RESOURCE") USING INDEX ENABLE VALIDATE;
 
 -- ----------------------------
 -- Table structure for `Hash`
