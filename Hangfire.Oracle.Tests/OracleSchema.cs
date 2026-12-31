@@ -52,7 +52,13 @@ namespace TH.Hangfire.Oracle.Tests
 
         public string ConnectionString { get; }
 
-        public OracleStorage CreateStorage() => new OracleStorage(ConnectionString, new OracleStorageOptions { SchemaName = _user });
+        public OracleStorage CreateStorage() => CreateStorage(new OracleStorageOptions());
+
+        public OracleStorage CreateStorage(OracleStorageOptions options)
+        {
+            options.SchemaName = _user;
+            return new OracleStorage(ConnectionString, options);
+        }
 
         public IDbConnection Open()
         {
