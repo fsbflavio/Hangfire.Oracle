@@ -25,6 +25,7 @@ namespace TH.Hangfire.Oracle
         private const int UniqueKeyAlreadyExists = 2261;
         private const int ConstraintNameAlreadyUsed = 2264;
         private const int DuplicateKeysFound = 2299;
+        private const int ConcurrentDdl = 14411;
 
         private static readonly TimeSpan UpgradeRetryTimeout = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan UpgradeRetryDelay = TimeSpan.FromMilliseconds(200);
@@ -131,6 +132,7 @@ namespace TH.Hangfire.Oracle
         private static bool IsCausedByConcurrentUse(OracleException ex)
         {
             return ex.Number == ResourceBusy
+                   || ex.Number == ConcurrentDdl
                    || ex.Number == DuplicateKeysFound
                    || ex.Number == ObjectNameAlreadyUsed;
         }

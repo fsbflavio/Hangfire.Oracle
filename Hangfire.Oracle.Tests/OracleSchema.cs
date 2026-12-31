@@ -1,5 +1,7 @@
 using System;
 using System.Data;
+using System.Diagnostics;
+using System.Threading;
 
 using Dapper;
 
@@ -25,6 +27,8 @@ namespace TH.Hangfire.Oracle.Tests
     internal sealed class OracleSchema : IDisposable
     {
         public static readonly string AdminConnectionString = Environment.GetEnvironmentVariable("HANGFIRE_ORACLE_TEST_CONNECTION");
+
+        private const int UserIsConnected = 1940;
 
         private const string LegacyLockTable = @"CREATE TABLE HF_DISTRIBUTED_LOCK (""RESOURCE"" NVARCHAR2 (100), CREATED_AT TIMESTAMP (4))";
 
@@ -75,7 +79,20 @@ namespace TH.Hangfire.Oracle.Tests
 
             using (var admin = new OracleConnection(AdminConnectionString))
             {
-                admin.Execute($"DROP USER {_user} CASCADE");
+                // The server ends the sessions of a cleared pool a little after the client closes them.
+                var waiting = Stopwatch.StartNew();
+                while (true)
+                {
+                    try
+                    {
+                        admin.Execute($"DROP USER {_user} CASCADE");
+                        return;
+                    }
+                    catch (OracleException ex) when (ex.Number == UserIsConnected && waiting.Elapsed < TimeSpan.FromSeconds(20))
+                    {
+                        Thread.Sleep(200);
+                    }
+                }
             }
         }
     }
