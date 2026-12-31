@@ -72,24 +72,31 @@ namespace TH.Hangfire.Oracle.Tests
 
         public void Dispose()
         {
-            using (var connection = new OracleConnection(ConnectionString))
-            {
-                OracleConnection.ClearPool(connection);
-            }
-
             using (var admin = new OracleConnection(AdminConnectionString))
             {
-                // The server ends the sessions of a cleared pool a little after the client closes them.
                 var waiting = Stopwatch.StartNew();
                 while (true)
                 {
+                    // Inside the loop because the pool can still be opening connections in the background.
+                    using (var connection = new OracleConnection(ConnectionString))
+                    {
+                        OracleConnection.ClearPool(connection);
+                    }
+
                     try
                     {
                         admin.Execute($"DROP USER {_user} CASCADE");
                         return;
                     }
-                    catch (OracleException ex) when (ex.Number == UserIsConnected && waiting.Elapsed < TimeSpan.FromSeconds(20))
+                    catch (OracleException ex) when (ex.Number == UserIsConnected)
                     {
+                        if (waiting.Elapsed > TimeSpan.FromSeconds(20))
+                        {
+                            // Throwing here would replace the exception of a failed test.
+                            Console.WriteLine($"CLEANUP FAILED: user {_user} still has open sessions and was not dropped.");
+                            return;
+                        }
+
                         Thread.Sleep(200);
                     }
                 }
