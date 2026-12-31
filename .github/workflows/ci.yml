@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push must not stop a publication halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   ORACLE_IMAGE: gvenzl/oracle-free:23-slim-faststart
@@ -71,3 +72,50 @@ jobs:
       - name: Test
         if: hashFiles('Hangfire.Oracle.Tests/*.csproj') != ''
         run: dotnet test $env:TEST_PROJECT -c Release -f net48 --nologo --logger "console;verbosity=normal"
+
+  version:
+    name: Check for a new version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        run: |
+          # NuGet drops a fourth number that is zero: 1.8.21.0 is listed as 1.8.21.
+          version=$(grep -oP '(?<=<PackageVersion>)[^<]+' Hangfire.Oracle/Hangfire.Oracle.csproj | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+)\.0$/\1/')
+          test -n "$version"
+          versions=$(curl -fsS --retry 3 https://api.nuget.org/v3-flatcontainer/th.hangfire.oracle/index.json)
+          publish=$(jq --arg v "$version" '.versions | index($v) == null' <<< "$versions")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "TH.Hangfire.Oracle $version, publish: $publish"
+
+  publish:
+    name: Publish to NuGet
+    needs: [version, net8, net48]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Pack
+        run: dotnet pack Hangfire.Oracle/Hangfire.Oracle.csproj -c Release -o out --nologo
+      # Trusted Publishing: nuget.org trusts this repository and this file name, so no key is stored.
+      - name: Log in to NuGet
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: fsbflavio
+      - name: Push
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "out/TH.Hangfire.Oracle.${{ needs.version.outputs.version }}.nupkg" --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
