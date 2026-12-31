@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ORACLE_IMAGE: gvenzl/oracle-free:23-slim-faststart
+  # The database lives only inside the runner, so this password protects nothing.
+  ORACLE_PASSWORD: ci
+  HANGFIRE_ORACLE_TEST_CONNECTION: User Id=system;Password=ci;Data Source=127.0.0.1:1521/FREEPDB1
+  TEST_PROJECT: Hangfire.Oracle.Tests/Hangfire.Oracle.Tests.csproj
+
+jobs:
+  net8:
+    name: net8.0 (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build all targets
+        run: dotnet build Hangfire.Oracle/Hangfire.Oracle.csproj -c Release --nologo
+
+      - name: Start Oracle
+        if: hashFiles('Hangfire.Oracle.Tests/*.csproj') != ''
+        run: |
+          docker run -d --name oracle -p 1521:1521 -e ORACLE_PASSWORD="$ORACLE_PASSWORD" "$ORACLE_IMAGE"
+          timeout 300 bash -c 'until docker exec oracle healthcheck.sh; do sleep 2; done' || { docker logs oracle; exit 1; }
+
+      - name: Test
+        if: hashFiles('Hangfire.Oracle.Tests/*.csproj') != ''
+        run: dotnet test "$TEST_PROJECT" -c Release -f net8.0 --nologo --logger "console;verbosity=normal"
+
+  net48:
+    name: net48 (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        run: dotnet build Hangfire.Oracle/Hangfire.Oracle.csproj -c Release -f net48 --nologo
+
+      # Docker on Windows runners cannot run Linux images, and Oracle has no Windows one.
+      - name: Start Oracle in WSL2
+        if: hashFiles('Hangfire.Oracle.Tests/*.csproj') != ''
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          wsl --install --distribution Ubuntu-24.04 --no-launch --version 2
+          # WSL stops the distribution, and the database with it, when no process is left in it.
+          Start-Process wsl -ArgumentList '-d Ubuntu-24.04 -u root -- sleep infinity' -WindowStyle Hidden
+          wsl -d Ubuntu-24.04 -u root -- bash -c "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq docker.io && (systemctl start docker || service docker start)"
+          wsl -d Ubuntu-24.04 -u root -- docker run -d --name oracle -p 1521:1521 -e ORACLE_PASSWORD=$env:ORACLE_PASSWORD $env:ORACLE_IMAGE
+          wsl -d Ubuntu-24.04 -u root -- bash -c "timeout 300 bash -c 'until docker exec oracle healthcheck.sh; do sleep 2; done' || { docker logs oracle; exit 1; }"
+
+      - name: Test
+        if: hashFiles('Hangfire.Oracle.Tests/*.csproj') != ''
+        run: dotnet test $env:TEST_PROJECT -c Release -f net48 --nologo --logger "console;verbosity=normal"
