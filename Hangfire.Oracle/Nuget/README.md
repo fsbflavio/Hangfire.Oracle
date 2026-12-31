@@ -10,6 +10,8 @@ If you want to help to maintain this repo, feel free to create a Pull request.
 [Repository Url](https://github.com/fsbflavio/Hangfire.Oracle)
 
 Main Changes:  
+Fix jobs longer than `InvisibilityTimeout` (30 minutes by default) being processed twice.
+
 Remove net6.0, which is out of support. The package targets net48 and net8.0.
 
 Update Hangfire.Core, Dapper and the Oracle drivers, and replace dependencies that have security advisories.

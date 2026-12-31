@@ -27,63 +27,58 @@ namespace TH.Hangfire.Oracle.JobQueue
             if (queues == null) throw new ArgumentNullException(nameof(queues));
             if (queues.Length == 0) throw new ArgumentException("Queue array must be non-empty.", nameof(queues));
 
-            FetchedJob fetchedJob = null;
-            IDbConnection connection;
-
-            do
+            while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                connection = _storage.CreateAndOpenConnection();
+
+                var token = Guid.NewGuid().ToString();
+                FetchedJob fetchedJob;
 
                 try
                 {
-                    var token = Guid.NewGuid().ToString();
-
-                    var nUpdated = connection.Execute(@"
-UPDATE HF_JOB_QUEUE
-   SET FETCHED_AT = SYS_EXTRACT_UTC (SYSTIMESTAMP), FETCH_TOKEN = :FETCH_TOKEN
- WHERE (FETCHED_AT IS NULL OR FETCHED_AT < SYS_EXTRACT_UTC (SYSTIMESTAMP) + numToDSInterval(:TIMEOUT, 'second' )) AND (QUEUE IN :QUEUES) AND ROWNUM = 1
-",
-                        new
-                        {
-                            QUEUES = queues,
-                            TIMEOUT = _options.InvisibilityTimeout.Negate().TotalSeconds,
-                            FETCH_TOKEN = token
-                        });
-
-                    if (nUpdated != 0)
-                    {
-                        fetchedJob =
-                            connection
-                                .QuerySingle<FetchedJob>(
-                                    @"
- SELECT ID as Id, JOB_ID as JobId, QUEUE as Queue
-   FROM HF_JOB_QUEUE
-  WHERE FETCH_TOKEN = :FETCH_TOKEN
-",
-                                    new
-                                    {
-                                        FETCH_TOKEN = token
-                                    });
-                    }
+                    fetchedJob = _storage.UseConnection(connection => TryFetch(connection, queues, token));
                 }
                 catch (DbException ex)
                 {
                     Logger.ErrorException(ex.Message, ex);
-                    _storage.ReleaseConnection(connection);
                     throw;
                 }
 
-                if (fetchedJob == null)
+                if (fetchedJob != null)
                 {
-                    _storage.ReleaseConnection(connection);
-
-                    cancellationToken.WaitHandle.WaitOne(_options.QueuePollInterval);
-                    cancellationToken.ThrowIfCancellationRequested();
+                    return new OracleFetchedJob(_storage, fetchedJob, token, _options.InvisibilityTimeout);
                 }
-            } while (fetchedJob == null);
 
-            return new OracleFetchedJob(_storage, connection, fetchedJob);
+                cancellationToken.WaitHandle.WaitOne(_options.QueuePollInterval);
+            }
+        }
+
+        private FetchedJob TryFetch(IDbConnection connection, string[] queues, string token)
+        {
+            var nUpdated = connection.Execute(@"
+UPDATE HF_JOB_QUEUE
+   SET FETCHED_AT = SYS_EXTRACT_UTC (SYSTIMESTAMP), FETCH_TOKEN = :FETCH_TOKEN
+ WHERE (FETCHED_AT IS NULL OR FETCHED_AT < SYS_EXTRACT_UTC (SYSTIMESTAMP) + numToDSInterval(:TIMEOUT, 'second' )) AND (QUEUE IN :QUEUES) AND ROWNUM = 1
+",
+                new
+                {
+                    QUEUES = queues,
+                    TIMEOUT = _options.InvisibilityTimeout.Negate().TotalSeconds,
+                    FETCH_TOKEN = token
+                });
+
+            if (nUpdated == 0) return null;
+
+            return connection.QuerySingle<FetchedJob>(
+                @"
+ SELECT ID as Id, JOB_ID as JobId, QUEUE as Queue
+   FROM HF_JOB_QUEUE
+  WHERE FETCH_TOKEN = :FETCH_TOKEN
+",
+                new
+                {
+                    FETCH_TOKEN = token
+                });
         }
 
         public void Enqueue(IDbConnection connection, string queue, string jobId)
