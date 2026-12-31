@@ -13,11 +13,11 @@
 		<Copyright>Copyright 2025</Copyright>
 		<PackageTags>Hangfire Oracle Hangfire.Oracle Hangfire.Oracle.Core</PackageTags>
 		<Version>1.8.21</Version>
-		<AssemblyVersion>1.8.21.1</AssemblyVersion>
+		<AssemblyVersion>1.8.21.2</AssemblyVersion>
 		<AssemblyName>Hangfire.Oracle</AssemblyName>
 		<RootNamespace>Hangfire.Oracle</RootNamespace>
-		<PackageReleaseNotes>Add indexes for tables</PackageReleaseNotes>
-		<PackageVersion>1.8.21.1</PackageVersion>
+		<PackageReleaseNotes>Fix distributed lock that two servers could hold at the same time. Upgrades HF_DISTRIBUTED_LOCK at startup.</PackageReleaseNotes>
+		<PackageVersion>1.8.21.2</PackageVersion>
 	</PropertyGroup>
 	<ItemGroup>
 		<None Remove="Install.sql" />

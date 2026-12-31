@@ -10,4 +10,6 @@ If you want to help to maintain this repo, feel free to create a Pull request.
 [Repository Url](https://github.com/fsbflavio/Hangfire.Oracle)
 
 Main Changes:  
-Add indexes to the tables.
+Fix the distributed lock, which two servers could hold at the same time.
+
+The first start of this version changes the `HF_DISTRIBUTED_LOCK` table. Read [how to upgrade](https://github.com/fsbflavio/Hangfire.Oracle#upgrading-from-18211-or-earlier) before you update.
