@@ -3,7 +3,6 @@ using System.Data;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 
 using Dapper;
@@ -171,11 +170,7 @@ namespace TH.Hangfire.Oracle
 
         private static string GetStringResource(string resourceName)
         {
-#if NET45
             var assembly = typeof(OracleObjectsInstaller).Assembly;
-#else
-            var assembly = typeof(OracleObjectsInstaller).GetTypeInfo().Assembly;
-#endif
 
             using (var stream = assembly.GetManifestResourceStream(resourceName))
             {
