@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<TargetFrameworks>net48;net6.0;net8.0</TargetFrameworks>
+		<TargetFrameworks>net48;net8.0</TargetFrameworks>
 		<Title>Hangfire.Oracle</Title>
 		<Summary>Hangfire's Oracle storage</Summary>
 		<Description>Hangfire's Oracle storage.</Description>
@@ -12,12 +12,12 @@
 		<RepositoryUrl>https://github.com/fsbflavio/Hangfire.Oracle</RepositoryUrl>
 		<Copyright>Copyright 2025</Copyright>
 		<PackageTags>Hangfire Oracle Hangfire.Oracle Hangfire.Oracle.Core</PackageTags>
-		<Version>1.8.21</Version>
-		<AssemblyVersion>1.8.21.2</AssemblyVersion>
+		<Version>1.8.25</Version>
+		<AssemblyVersion>1.8.25.0</AssemblyVersion>
 		<AssemblyName>Hangfire.Oracle</AssemblyName>
 		<RootNamespace>Hangfire.Oracle</RootNamespace>
-		<PackageReleaseNotes>Fix distributed lock that two servers could hold at the same time. Upgrades HF_DISTRIBUTED_LOCK at startup.</PackageReleaseNotes>
-		<PackageVersion>1.8.21.2</PackageVersion>
+		<PackageReleaseNotes>Remove net6.0: use net48 or net8.0. Update Hangfire.Core, Dapper and the Oracle drivers.</PackageReleaseNotes>
+		<PackageVersion>1.8.25.0</PackageVersion>
 	</PropertyGroup>
 	<ItemGroup>
 		<None Remove="Install.sql" />
@@ -36,22 +36,23 @@
 		<None Include="nuget\README.md" Pack="true" PackagePath="\" />
 	</ItemGroup>
 
-	<ItemGroup Condition=" '$(TargetFramework)' == 'net6.0' ">
-		<PackageReference Include="Oracle.ManagedDataAccess.Core" Version="23.9.1" />
-	</ItemGroup>
-
 	<ItemGroup Condition=" '$(TargetFramework)' == 'net8.0' ">
-		<PackageReference Include="Oracle.ManagedDataAccess.Core" Version="23.9.1" />
+		<PackageReference Include="Oracle.ManagedDataAccess.Core" Version="23.26.401" />
+		<!-- Not used directly: the driver asks for a version whose Microsoft.Bcl.Cryptography has a security advisory. -->
+		<PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
 	</ItemGroup>
 
 	<ItemGroup Condition=" '$(TargetFramework)' == 'net48' ">
-		<PackageReference Include="Oracle.ManagedDataAccess" Version="23.9.1" />
+		<PackageReference Include="Oracle.ManagedDataAccess" Version="23.26.400" />
 		<PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
 		<Reference Include="System.Transactions" />
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Dapper" Version="2.1.66" />
-		<PackageReference Include="Hangfire.Core" Version="1.8.21" />
+		<PackageReference Include="Dapper" Version="2.1.100" />
+		<PackageReference Include="Hangfire.Core" Version="1.8.25" />
+		<!-- Not used directly: Hangfire.Core and the Oracle drivers ask for versions with security advisories. -->
+		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+		<PackageReference Include="System.Text.Json" Version="10.0.16" />
 	</ItemGroup>
 </Project>
