@@ -64,7 +64,7 @@ namespace TH.Hangfire.Oracle
                         {
                             Logger.DebugFormat("Deleting records from table: {0}", tuple.Item1);
 
-                            using (new OracleDistributedLock(connection, DistributedLockKey, DefaultLockTimeout, cancellationToken).Acquire())
+                            using (new OracleDistributedLock(_storage, DistributedLockKey, DefaultLockTimeout, cancellationToken).Acquire())
                             {
                                 var query = $"DELETE FROM {tuple.Item1} WHERE EXPIRE_AT < :NOW AND ROWNUM <= :COUNT";
                                 if (tuple.Item2)

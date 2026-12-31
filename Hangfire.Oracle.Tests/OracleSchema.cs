@@ -1,0 +1,82 @@
+using System;
+using System.Data;
+
+using Dapper;
+
+using Oracle.ManagedDataAccess.Client;
+
+using Xunit;
+
+namespace TH.Hangfire.Oracle.Tests
+{
+    /// <summary>Runs only when HANGFIRE_ORACLE_TEST_CONNECTION has the connection string of a user that can create users.</summary>
+    public sealed class OracleFactAttribute : FactAttribute
+    {
+        public OracleFactAttribute()
+        {
+            if (string.IsNullOrEmpty(OracleSchema.AdminConnectionString))
+            {
+                Skip = "HANGFIRE_ORACLE_TEST_CONNECTION is not set.";
+            }
+        }
+    }
+
+    /// <summary>A throwaway user with its own schema, so the tests never touch objects that already exist.</summary>
+    internal sealed class OracleSchema : IDisposable
+    {
+        public static readonly string AdminConnectionString = Environment.GetEnvironmentVariable("HANGFIRE_ORACLE_TEST_CONNECTION");
+
+        private const string LegacyLockTable = @"CREATE TABLE HF_DISTRIBUTED_LOCK (""RESOURCE"" NVARCHAR2 (100), CREATED_AT TIMESTAMP (4))";
+
+        private readonly string _user = "HFTEST_" + Guid.NewGuid().ToString("N").Substring(0, 16).ToUpperInvariant();
+
+        public OracleSchema()
+        {
+            using (var admin = new OracleConnection(AdminConnectionString))
+            {
+                admin.Execute($"CREATE USER {_user} IDENTIFIED BY \"{_user}\" QUOTA UNLIMITED ON USERS DEFAULT TABLESPACE USERS");
+                admin.Execute($"GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE TO {_user}");
+            }
+
+            ConnectionString = new OracleConnectionStringBuilder(AdminConnectionString)
+            {
+                UserID = _user,
+                Password = _user,
+                MaxPoolSize = 50
+            }.ConnectionString;
+        }
+
+        public string ConnectionString { get; }
+
+        public OracleStorage CreateStorage() => new OracleStorage(ConnectionString, new OracleStorageOptions { SchemaName = _user });
+
+        public IDbConnection Open()
+        {
+            var connection = new OracleConnection(ConnectionString);
+            connection.Open();
+            return connection;
+        }
+
+        public void DowngradeLockTable()
+        {
+            using (var connection = Open())
+            {
+                connection.Execute("DROP TABLE HF_DISTRIBUTED_LOCK");
+                connection.Execute(LegacyLockTable);
+            }
+        }
+
+        public void Dispose()
+        {
+            using (var connection = new OracleConnection(ConnectionString))
+            {
+                OracleConnection.ClearPool(connection);
+            }
+
+            using (var admin = new OracleConnection(AdminConnectionString))
+            {
+                admin.Execute($"DROP USER {_user} CASCADE");
+            }
+        }
+    }
+}

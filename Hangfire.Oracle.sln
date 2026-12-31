@@ -10,6 +10,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 		README.md = README.md
 	EndProjectSection
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Hangfire.Oracle.Tests", "Hangfire.Oracle.Tests\Hangfire.Oracle.Tests.csproj", "{8FF10A5B-AE8D-441F-8465-BC75D91703A1}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -20,6 +22,10 @@ Global
 		{A4D8007C-A2E5-4BD9-A707-87BA00EB6B7A}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A4D8007C-A2E5-4BD9-A707-87BA00EB6B7A}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A4D8007C-A2E5-4BD9-A707-87BA00EB6B7A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8FF10A5B-AE8D-441F-8465-BC75D91703A1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8FF10A5B-AE8D-441F-8465-BC75D91703A1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8FF10A5B-AE8D-441F-8465-BC75D91703A1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8FF10A5B-AE8D-441F-8465-BC75D91703A1}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -71,10 +71,23 @@ Description of optional parameters:
 - `QueuePollInterval` - job queue polling interval. Default is 15 seconds.
 - `JobExpirationCheckInterval` - job expiration check interval (manages expired records). Default is 1 hour.
 - `CountersAggregateInterval` - interval to aggregate counter. Default is 5 minutes.
-- `PrepareSchemaIfNecessary` - if set to `true`, it creates database tables. Default is `true`.
+- `PrepareSchemaIfNecessary` - if set to `true`, it creates the database tables and upgrades existing ones. Default is `true`.
 - `DashboardJobListLimit` - dashboard job list limit. Default is 50000.
 - `TransactionTimeout` - transaction timeout. Default is 1 minute.
 - `SchemaName` - schema name. Default is empty
+
+### Distributed locks
+
+A lock is a row in `HF_DISTRIBUTED_LOCK` with its owner and an expiration time, both based on the database clock. The owner renews it every 30 seconds while it is held. If the owner crashes, another server can take the lock over after 2 minutes. A server that cannot reach the database for longer than that can lose a lock it still holds; this is written to the log as an error.
+
+### Upgrading from 1.8.21.1 or earlier
+
+The first start of the new version upgrades `HF_DISTRIBUTED_LOCK`: it removes duplicate rows, makes `RESOURCE` unique and adds `OWNER_ID` and `EXPIRE_AT`. The database user needs to be able to alter the table. If it is not, or if `PrepareSchemaIfNecessary` is `false`, run [UpgradeDistributedLock.sql](Hangfire.Oracle/UpgradeDistributedLock.sql) as the owner of the table before starting the new version.
+
+Old and new versions can use the upgraded table at the same time, with these limits until every application is updated:
+- The old version does not renew its locks, so they expire 5 minutes after they are taken. If an old server holds a lock for longer, a new one can take it over, and the old one then deletes the new owner's row when it finishes.
+- When the old version finds a lock older than its own timeout, it now gets `ORA-00001` instead of taking the lock.
+- Only the new version clears a lock left behind by a crashed server. If you go back to running only the old version, delete the leftover rows from `HF_DISTRIBUTED_LOCK` while no server is running.
 
 ### How to limit number of open connections
 
@@ -96,6 +109,8 @@ More info: [Hangfire Overview](http://hangfire.io/overview.html#integrated-monit
 
 ## Build
 Please use Visual Studio or any other tool of your choice to build the solution.
+
+`dotnet test` runs the tests. The ones that need Oracle are skipped unless `HANGFIRE_ORACLE_TEST_CONNECTION` has the connection string of a user that can create users. Each of those tests creates its own user and drops it at the end. Use a disposable database.
 
 ## Known Issues
 If the DB User/Schema does not exist, Install.sql is not deployed. As a workaround for this issue, you can create the User/Schema in the database and give CRUD grants to it. When Hangfire runs for the first time, it will create the tables for the User/Schema specified in the connection string.

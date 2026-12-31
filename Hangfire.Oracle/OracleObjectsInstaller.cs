@@ -1,18 +1,34 @@
 ﻿using System;
 using System.Data;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 
 using Dapper;
 
 using Hangfire.Logging;
+
+using Oracle.ManagedDataAccess.Client;
 
 namespace TH.Hangfire.Oracle
 {
     public static class OracleObjectsInstaller
     {
         private static readonly ILog Log = LogProvider.GetLogger(typeof(OracleStorage));
+
+        private const int ResourceBusy = 54;
+        private const int InvalidIdentifier = 904;
+        private const int ObjectNameAlreadyUsed = 955;
+        private const int ColumnAlreadyExists = 1430;
+        private const int UniqueKeyAlreadyExists = 2261;
+        private const int ConstraintNameAlreadyUsed = 2264;
+        private const int DuplicateKeysFound = 2299;
+
+        private static readonly TimeSpan UpgradeRetryTimeout = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan UpgradeRetryDelay = TimeSpan.FromMilliseconds(200);
+
         public static void Install(IDbConnection connection, string schemaName)
         {
             if (connection == null) throw new ArgumentNullException(nameof(connection));
@@ -20,8 +36,7 @@ namespace TH.Hangfire.Oracle
             var indexExists = IndexExists(connection, schemaName);
             if (tablesExist && indexExists)
             {
-                Log.Info("DB tables and indexes already exist. Exit install");
-                return;
+                Log.Info("DB tables and indexes already exist.");
             }
             if (!tablesExist)
             {
@@ -46,6 +61,78 @@ namespace TH.Hangfire.Oracle
 
                 Log.Info("Hangfire Indexes installed.");
             }
+
+            UpgradeDistributedLockTable(connection);
+        }
+
+        private static void UpgradeDistributedLockTable(IDbConnection connection)
+        {
+            if (IsDistributedLockTableUpgraded(connection)) return;
+
+            Log.Info("Start upgrading the Hangfire distributed lock table...");
+
+            var statements = GetStringResource("Hangfire.Oracle.UpgradeDistributedLock.sql")
+                .Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .ToList();
+            var elapsed = Stopwatch.StartNew();
+
+            while (true)
+            {
+                try
+                {
+                    statements.ForEach(s => ExecuteUnlessAlreadyApplied(connection, s));
+                    break;
+                }
+                catch (OracleException ex) when (IsCausedByConcurrentUse(ex) && elapsed.Elapsed < UpgradeRetryTimeout)
+                {
+                    Log.Debug($"Distributed lock table is in use, will retry the upgrade: {ex.Message}");
+                    Thread.Sleep(UpgradeRetryDelay);
+                }
+                catch (OracleException ex)
+                {
+                    throw new InvalidOperationException(
+                        "Could not upgrade HF_DISTRIBUTED_LOCK. Run UpgradeDistributedLock.sql as the owner of the table and start again.", ex);
+                }
+            }
+
+            Log.Info("Hangfire distributed lock table upgraded.");
+        }
+
+        // Asks for the columns instead of reading the dictionary, so the name resolves exactly as it does for the lock itself.
+        private static bool IsDistributedLockTableUpgraded(IDbConnection connection)
+        {
+            try
+            {
+                connection.ExecuteScalar<int>("SELECT COUNT (OWNER_ID) + COUNT (EXPIRE_AT) FROM HF_DISTRIBUTED_LOCK WHERE 1 = 0");
+                return true;
+            }
+            catch (OracleException ex) when (ex.Number == InvalidIdentifier)
+            {
+                return false;
+            }
+        }
+
+        // Several servers can start, and upgrade, at the same time.
+        private static void ExecuteUnlessAlreadyApplied(IDbConnection connection, string statement)
+        {
+            try
+            {
+                connection.Execute(statement);
+            }
+            catch (OracleException ex) when (ex.Number == ColumnAlreadyExists
+                                             || ex.Number == UniqueKeyAlreadyExists
+                                             || ex.Number == ConstraintNameAlreadyUsed)
+            {
+                Log.Debug($"Already applied by another server: {ex.Message}");
+            }
+        }
+
+        private static bool IsCausedByConcurrentUse(OracleException ex)
+        {
+            return ex.Number == ResourceBusy
+                   || ex.Number == DuplicateKeysFound
+                   || ex.Number == ObjectNameAlreadyUsed;
         }
 
         private static bool TablesExists(IDbConnection connection, string schemaName)
