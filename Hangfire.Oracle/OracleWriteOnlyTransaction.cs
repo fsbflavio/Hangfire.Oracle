@@ -255,8 +255,8 @@ END;
 
             AcquireListLock();
             QueueCommand(x => x.Execute(
-                "DELETE FROM HF_LIST WHERE KEY = :KEY AND VALUE = :VALUE",
-                new { KEY = key, VALUE = value }));
+                "DELETE FROM HF_LIST WHERE KEY = :KEY AND DBMS_LOB.COMPARE (VALUE, TO_NCLOB (:VALUE)) = 0",
+                new { KEY = key, VALUE = new NClobParameter(value) }));
         }
 
         public override void TrimList(string key, int keepStartingFrom, int keepEndingAt)
