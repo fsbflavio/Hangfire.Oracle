@@ -97,6 +97,26 @@ namespace TH.Hangfire.Oracle.Tests
         }
 
         [OracleFact]
+        public void Rows_AreLeftToTheServerThatIsAlreadyAggregating()
+        {
+            using (var schema = new OracleSchema())
+            using (var connection = schema.Open())
+            {
+                var storage = schema.CreateStorage();
+                AddCounters(connection, "key", 1);
+
+                using (new OracleDistributedLock(storage, "countersaggregator", TimeSpan.Zero).Acquire())
+                {
+                    Aggregate(storage);
+                    Assert.Equal(1, Waiting(connection));
+                }
+
+                Aggregate(storage);
+                Assert.Equal(0, Waiting(connection));
+            }
+        }
+
+        [OracleFact]
         public void ExpirationDate_IsKept()
         {
             using (var schema = new OracleSchema())
