@@ -10,6 +10,12 @@ If you want to help to maintain this repo, feel free to create a Pull request.
 [Repository Url](https://github.com/fsbflavio/Hangfire.Oracle)
 
 Main Changes:  
+Add `UseOracleStorage`, with the same forms as `UseSqlServerStorage`. `UseStorage(new OracleStorage(...))` still works.
+
+Add `CommandTimeout`, to limit how long each query can take. It is empty by default, which does not limit it. `TransactionTimeout`, which never had an effect, is obsolete.
+
+Fix dashboard counters that could be wrong, and counter rows that piled up.
+
 Fix job results above 32 KB and recurring jobs with large arguments, which could not be saved.
 
 Fix the start when another schema also has Hangfire, or when `SchemaName` is in lower case. With `SchemaName`, Hangfire now has its own connection pool, so `Max Pool Size` applies to it separately. Missing indexes are created on the first start, which can block writes to the Hangfire tables for a while.
