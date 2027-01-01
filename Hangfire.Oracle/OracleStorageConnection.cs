@@ -163,12 +163,17 @@ namespace TH.Hangfire.Oracle
                 throw new ArgumentNullException(nameof(name));
             }
 
+            if (!JobId.TryParse(id, out var jobId))
+            {
+                return null;
+            }
+
             return _storage.UseConnection(connection =>
                 connection.QuerySingleOrDefault<string>(
                     "SELECT VALUE as Value " +
                     "  FROM HF_JOB_PARAMETER " +
                     " WHERE JOB_ID = :ID AND NAME = :NAME",
-                    new { ID = id, NAME = name }));
+                    new { ID = jobId, NAME = name }));
         }
 
         public override JobData GetJobData(string jobId)
@@ -178,13 +183,18 @@ namespace TH.Hangfire.Oracle
                 throw new ArgumentNullException(nameof(jobId));
             }
 
+            if (!JobId.TryParse(jobId, out var id))
+            {
+                return null;
+            }
+
             return _storage.UseConnection(connection =>
             {
                 var jobData = connection.QuerySingleOrDefault<SqlJob>(
                             "SELECT INVOCATION_DATA AS InvocationData, STATE_NAME AS StateName, ARGUMENTS AS Arguments, CREATED_AT AS CreatedAt " +
                             "  FROM HF_JOB " +
                             " WHERE ID = :ID",
-                            new { ID = jobId });
+                            new { ID = id });
 
                 if (jobData == null)
                 {
@@ -223,6 +233,11 @@ namespace TH.Hangfire.Oracle
                 throw new ArgumentNullException(nameof(jobId));
             }
 
+            if (!JobId.TryParse(jobId, out var id))
+            {
+                return null;
+            }
+
             return _storage.UseConnection(connection =>
             {
                 var sqlState = connection.QuerySingleOrDefault<SqlState>(
@@ -231,7 +246,7 @@ namespace TH.Hangfire.Oracle
                         "  INNER JOIN HF_JOB J" +
                         "    ON J.STATE_ID = S.ID " +
                         " WHERE J.ID = :JOB_ID",
-                        new { JOB_ID = jobId });
+                        new { JOB_ID = id });
 
                 if (sqlState == null)
                 {
@@ -432,7 +447,7 @@ SELECT *
  UNION ALL
  SELECT VALUE as Value
   FROM HF_AGGREGATED_COUNTER
- WHERE KEY = :KEY) AS S";
+ WHERE KEY = :KEY) S";
 
             return
                 _storage

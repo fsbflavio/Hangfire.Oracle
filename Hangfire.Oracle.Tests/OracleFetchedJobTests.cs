@@ -54,7 +54,7 @@ namespace TH.Hangfire.Oracle.Tests
             Assert.Equal("DELETE", _commands.Last().Verb);
             Assert.All(_commands, c =>
             {
-                Assert.Equal(7, c.ParameterValue("ID"));
+                Assert.Equal(7L, c.ParameterValue("ID"));
                 Assert.Equal("token", c.ParameterValue("FETCH_TOKEN"));
             });
             Assert.All(_connections, c => Assert.True(c.IsDisposed));

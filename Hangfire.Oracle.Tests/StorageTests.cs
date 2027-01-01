@@ -129,6 +129,11 @@ namespace TH.Hangfire.Oracle.Tests
                 var storage = schema.CreateStorage();
                 using (var connection = storage.GetConnection())
                 {
+                    // Oracle converts the id only when there are rows to compare it with.
+                    var existing = connection.CreateExpiredJob(Job.FromExpression(() => Thread.Yield()), new Dictionary<string, string> { ["name"] = "value" }, DateTime.UtcNow, TimeSpan.FromDays(1));
+                    Write(connection, t => t.SetJobState(existing, new DeletedState()));
+                    Assert.NotNull(storage.GetMonitoringApi().JobDetails(existing));
+
                     foreach (var jobId in new[] { "abc", "", "1.5", "99999999999999999999999999" })
                     {
                         Assert.Null(connection.GetJobData(jobId));

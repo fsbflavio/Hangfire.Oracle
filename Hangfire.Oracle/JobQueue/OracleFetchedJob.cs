@@ -23,7 +23,7 @@ namespace TH.Hangfire.Oracle.JobQueue
         private const int RenewalTimeoutInSeconds = 15;
 
         private readonly OracleStorage _storage;
-        private readonly int _id;
+        private readonly long _id;
         private readonly string _fetchToken;
         private readonly TimeSpan _renewalInterval;
         private readonly Timer _renewalTimer;
