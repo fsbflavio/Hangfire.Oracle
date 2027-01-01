@@ -79,6 +79,37 @@ namespace TH.Hangfire.Oracle.Tests
         }
 
         [OracleFact]
+        public void RemoveFromList_RemovesEveryItemWithTheValue()
+        {
+            using (var schema = new OracleSchema())
+            using (var connection = (JobStorageConnection)schema.CreateStorage().GetConnection())
+            {
+                foreach (var value in new[] { "a", new string('a', 4000), new string('a', 40000), "😀" })
+                {
+                    Write(connection, t =>
+                    {
+                        t.InsertToList("key", value);
+                        t.InsertToList("key", value + "b");
+                        t.InsertToList("key", value);
+                        t.InsertToList("other", value);
+                    });
+
+                    Write(connection, t => t.RemoveFromList("key", value));
+
+                    Assert.Equal(new[] { value + "b" }, connection.GetAllItemsFromList("key"));
+                    Assert.Equal(new[] { value }, connection.GetAllItemsFromList("other"));
+
+                    Write(connection, t =>
+                    {
+                        t.RemoveFromList("key", value + "b");
+                        t.RemoveFromList("other", value);
+                    });
+                    Assert.Equal(0, connection.GetListCount("key") + connection.GetListCount("other"));
+                }
+            }
+        }
+
+        [OracleFact]
         public void QueueRowIdAboveTheIntegerLimit_IsProcessed()
         {
             using (var schema = new OracleSchema())
