@@ -77,6 +77,10 @@ Description of optional parameters:
 - `InvisibilityTimeout` - how long a job stays reserved for a worker that stopped renewing it, for example after a crash. Then another worker processes it. Running jobs are renewed five times in this period, so they can take longer than it. Default is 30 minutes.
 - `SchemaName` - the schema that holds the Hangfire tables, in any case. Default is empty, which uses the schema of the connection. With a connection string, Hangfire then uses a connection pool of its own, so `Max Pool Size` applies to Hangfire and to the application separately. With your own connection factory, give it a connection string that the application does not use: pooled connections stay in the Hangfire schema.
 
+### Jobs created inside a `TransactionScope`
+
+The job is created outside the caller's transaction. It stays even if the caller rolls back, and it can start before the caller commits. Create the job after the transaction is committed if this matters. This is different from Hangfire.SqlServer on .NET Framework, which joins the caller's transaction by default.
+
 ### Distributed locks
 
 A lock is a row in `HF_DISTRIBUTED_LOCK` with its owner and an expiration time, both based on the database clock. The owner renews it every 30 seconds while it is held. If the owner crashes, another server can take the lock over after 2 minutes. A server that cannot reach the database for longer than that can lose a lock it still holds; this is written to the log as an error.

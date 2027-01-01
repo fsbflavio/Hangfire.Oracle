@@ -14,12 +14,6 @@ namespace TH.Hangfire.Oracle.Tests
 {
     public class TransactionScopeIntegrationTests
     {
-#if NETFRAMEWORK
-        private const int JobsAfterARollback = 0;
-#else
-        private const int JobsAfterARollback = 1;
-#endif
-
         private static int EnqueuedJobs(OracleSchema schema)
         {
             using (var connection = schema.Open())
@@ -51,13 +45,13 @@ namespace TH.Hangfire.Oracle.Tests
         }
 
         [OracleFact]
-        public void Job_FollowsTheCallerOnlyOnNetFramework_WhenTheCallerRollsBack()
+        public void Job_Stays_WhenTheCallerRollsBack()
         {
             using (var schema = new OracleSchema())
             {
                 EnqueueInAScope(schema.CreateStorage(), complete: false);
 
-                Assert.Equal(JobsAfterARollback, EnqueuedJobs(schema));
+                Assert.Equal(1, EnqueuedJobs(schema));
             }
         }
 
@@ -82,7 +76,7 @@ namespace TH.Hangfire.Oracle.Tests
                     }
 
                     Assert.Equal(complete ? 1 : 0, database.ExecuteScalar<int>("SELECT COUNT (*) FROM ORDERS"));
-                    Assert.Equal(complete ? JobsAfterARollback + 1 : JobsAfterARollback, EnqueuedJobs(schema));
+                    Assert.Equal(complete ? 2 : 1, EnqueuedJobs(schema));
                 }
             }
         }
@@ -103,42 +97,23 @@ namespace TH.Hangfire.Oracle.Tests
         }
 
         [OracleFact]
-        public void ConnectionThatDoesNotEnlist_StaysOutsideTheScope()
-        {
-            using (var schema = new OracleSchema())
-            {
-                var connectionString = schema.ConnectionString + ";Enlist=false";
-                EnqueueInAScope(new OracleStorage(connectionString), complete: false);
-
-                Assert.Equal(1, EnqueuedJobs(schema));
-                OracleConnection.ClearPool(new OracleConnection(connectionString));
-            }
-        }
-
-        [OracleFact]
         public void FailedWrite_LeavesNothingBehind_WhenTheCallerCommitsAnyway()
         {
             using (var schema = new OracleSchema())
             {
                 var storage = schema.CreateStorage();
 
-                try
+                using (var scope = new TransactionScope())
                 {
-                    using (var scope = new TransactionScope())
+                    using (var connection = storage.GetConnection())
+                    using (var transaction = connection.CreateWriteTransaction())
                     {
-                        using (var connection = storage.GetConnection())
-                        using (var transaction = connection.CreateWriteTransaction())
-                        {
-                            transaction.AddToSet("key", "value");
-                            transaction.AddToQueue(new string('q', 60), "1");
-                            Assert.ThrowsAny<OracleException>(() => transaction.Commit());
-                        }
-
-                        scope.Complete();
+                        transaction.AddToSet("key", "value");
+                        transaction.AddToQueue(new string('q', 60), "1");
+                        Assert.ThrowsAny<OracleException>(() => transaction.Commit());
                     }
-                }
-                catch (TransactionAbortedException)
-                {
+
+                    scope.Complete();
                 }
 
                 using (var connection = schema.Open())

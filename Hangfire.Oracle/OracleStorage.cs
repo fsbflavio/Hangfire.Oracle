@@ -16,6 +16,9 @@ using Hangfire.Storage;
 using Oracle.ManagedDataAccess.Client;
 using Hangfire;
 
+using TransactionScope = System.Transactions.TransactionScope;
+using TransactionScopeOption = System.Transactions.TransactionScopeOption;
+
 namespace TH.Hangfire.Oracle
 {
     public class OracleStorage : JobStorage
@@ -225,7 +228,17 @@ namespace TH.Hangfire.Oracle
             }
         }
 
+        // ODP.NET enlists a connection when it opens, and Hangfire needs transactions of its own. Joining the caller's
+        // would often need a distributed transaction, which .NET disables by default.
         internal IDbConnection CreateAndOpenConnection()
+        {
+            using (new TransactionScope(TransactionScopeOption.Suppress))
+            {
+                return OpenConnection();
+            }
+        }
+
+        private IDbConnection OpenConnection()
         {
             var connection = _connectionFactory != null ? _connectionFactory() : new OracleConnection(_connectionString);
 
