@@ -83,6 +83,11 @@ namespace TH.Hangfire.Oracle.Monitoring
 
         public JobDetailsDto JobDetails(string jobId)
         {
+            if (!JobId.TryParse(jobId, out var id))
+            {
+                return null;
+            }
+
             return UseConnection(connection =>
             {
                 const string jobQuery = @"
@@ -96,7 +101,7 @@ namespace TH.Hangfire.Oracle.Monitoring
       FROM HF_JOB
      WHERE ID = :ID
 ";
-                var sqlJob = connection.QuerySingleOrDefault<SqlJob>(jobQuery, new { ID = jobId });
+                var sqlJob = connection.QuerySingleOrDefault<SqlJob>(jobQuery, new { ID = id });
                 if (sqlJob == null)
                 {
                     return null;
@@ -111,7 +116,7 @@ namespace TH.Hangfire.Oracle.Monitoring
      WHERE JOB_ID = :ID
 ";
 
-                var jobParameters = connection.Query<JobParameter>(jobParametersQuery, new { ID = jobId }).ToDictionary(x => x.Name, parameter => parameter.Value);
+                var jobParameters = connection.Query<JobParameter>(jobParametersQuery, new { ID = id }).ToDictionary(x => x.Name, parameter => parameter.Value);
 
                 const string jobStatesQuery = @"
      SELECT ID       AS Id
@@ -125,7 +130,7 @@ namespace TH.Hangfire.Oracle.Monitoring
    ORDER BY ID DESC
 ";
 
-                var jobStates = connection.Query<SqlState>(jobStatesQuery, new { ID = jobId }).Select(x => new StateHistoryDto
+                var jobStates = connection.Query<SqlState>(jobStatesQuery, new { ID = id }).Select(x => new StateHistoryDto
                 {
                     StateName = x.Name,
                     CreatedAt = x.CreatedAt,

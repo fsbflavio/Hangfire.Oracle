@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Diagnostics;
 using System.IO;
@@ -19,50 +20,81 @@ namespace TH.Hangfire.Oracle
 
         private const int ResourceBusy = 54;
         private const int InvalidIdentifier = 904;
+        private const int TableDoesNotExist = 942;
         private const int ObjectNameAlreadyUsed = 955;
+        private const int ColumnsAlreadyIndexed = 1408;
         private const int ColumnAlreadyExists = 1430;
         private const int UniqueKeyAlreadyExists = 2261;
         private const int ConstraintNameAlreadyUsed = 2264;
         private const int DuplicateKeysFound = 2299;
         private const int ConcurrentDdl = 14411;
 
-        private static readonly TimeSpan UpgradeRetryTimeout = TimeSpan.FromSeconds(30);
-        private static readonly TimeSpan UpgradeRetryDelay = TimeSpan.FromMilliseconds(200);
+        private const int MaxSynonymDepth = 5;
 
+        private static readonly TimeSpan DdlRetryTimeout = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan DdlRetryDelay = TimeSpan.FromMilliseconds(200);
+
+        /// <param name="connection">A connection whose current schema is the one for the Hangfire tables.</param>
+        /// <param name="schemaName">Not used: the names resolve through the current schema of the connection.</param>
         public static void Install(IDbConnection connection, string schemaName)
         {
             if (connection == null) throw new ArgumentNullException(nameof(connection));
-            var tablesExist = TablesExists(connection, schemaName);
-            var indexExists = IndexExists(connection, schemaName);
-            if (tablesExist && indexExists)
-            {
-                Log.Info("DB tables and indexes already exist.");
-            }
-            if (!tablesExist)
+
+            if (!TablesExist(connection))
             {
                 Log.Info("Start installing Hangfire SQL objects...");
 
-                var script = GetStringResource("Hangfire.Oracle.Install.sql");
-
-                var sqlCommands = script.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
-                sqlCommands.ToList().ForEach(s => connection.Execute(s));
+                GetStatements("Hangfire.Oracle.Install.sql").ForEach(s => connection.Execute(s));
+                GetStatements("Hangfire.Oracle.InstallIndexes.sql").ForEach(s => connection.Execute(s));
 
                 Log.Info("Hangfire SQL objects installed.");
             }
-
-            if (!indexExists)
+            else if (!IndexesExist(connection))
             {
-                Log.Info("Start installing Hangfire Indexes...");
-
-                var script = GetStringResource("Hangfire.Oracle.InstallIndexes.sql");
-
-                var sqlCommands = script.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
-                sqlCommands.ToList().ForEach(s => connection.Execute(s));
-
-                Log.Info("Hangfire Indexes installed.");
+                InstallMissingIndexes(connection);
+            }
+            else
+            {
+                Log.Info("DB tables and indexes already exist.");
             }
 
             UpgradeDistributedLockTable(connection);
+        }
+
+        // Hangfire works without the indexes, only slower, so a failure here does not prevent the start.
+        private static void InstallMissingIndexes(IDbConnection connection)
+        {
+            Log.Info("Start installing Hangfire Indexes...");
+
+            var elapsed = Stopwatch.StartNew();
+
+            foreach (var statement in GetStatements("Hangfire.Oracle.InstallIndexes.sql"))
+            {
+                while (true)
+                {
+                    try
+                    {
+                        connection.Execute(statement);
+                        break;
+                    }
+                    catch (OracleException ex) when (ex.Number == ObjectNameAlreadyUsed || ex.Number == ColumnsAlreadyIndexed)
+                    {
+                        Log.Debug($"Index already exists: {ex.Message}");
+                        break;
+                    }
+                    catch (OracleException ex) when (ex.Number == ResourceBusy && elapsed.Elapsed < DdlRetryTimeout)
+                    {
+                        Thread.Sleep(DdlRetryDelay);
+                    }
+                    catch (OracleException ex)
+                    {
+                        Log.WarnException("Could not create the Hangfire indexes. Run InstallIndexes.sql as the owner of the tables.", ex);
+                        return;
+                    }
+                }
+            }
+
+            Log.Info("Hangfire Indexes installed.");
         }
 
         private static void UpgradeDistributedLockTable(IDbConnection connection)
@@ -71,10 +103,7 @@ namespace TH.Hangfire.Oracle
 
             Log.Info("Start upgrading the Hangfire distributed lock table...");
 
-            var statements = GetStringResource("Hangfire.Oracle.UpgradeDistributedLock.sql")
-                .Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
-                .Where(s => !string.IsNullOrWhiteSpace(s))
-                .ToList();
+            var statements = GetStatements("Hangfire.Oracle.UpgradeDistributedLock.sql");
             var elapsed = Stopwatch.StartNew();
 
             while (true)
@@ -84,10 +113,10 @@ namespace TH.Hangfire.Oracle
                     statements.ForEach(s => ExecuteUnlessAlreadyApplied(connection, s));
                     break;
                 }
-                catch (OracleException ex) when (IsCausedByConcurrentUse(ex) && elapsed.Elapsed < UpgradeRetryTimeout)
+                catch (OracleException ex) when (IsCausedByConcurrentUse(ex) && elapsed.Elapsed < DdlRetryTimeout)
                 {
                     Log.Debug($"Distributed lock table is in use, will retry the upgrade: {ex.Message}");
-                    Thread.Sleep(UpgradeRetryDelay);
+                    Thread.Sleep(DdlRetryDelay);
                 }
                 catch (OracleException ex)
                 {
@@ -136,36 +165,62 @@ namespace TH.Hangfire.Oracle
                    || ex.Number == ObjectNameAlreadyUsed;
         }
 
-        private static bool TablesExists(IDbConnection connection, string schemaName)
+        // Asks for the table instead of reading the dictionary, so that synonyms work and other schemas do not matter.
+        private static bool TablesExist(IDbConnection connection)
         {
-            string tableExistsQuery;
-
-            if (!string.IsNullOrEmpty(schemaName))
+            try
             {
-                tableExistsQuery = $@"SELECT TABLE_NAME FROM all_tables WHERE OWNER = '{schemaName}' AND TABLE_NAME LIKE 'HF_%'";
+                connection.ExecuteScalar<int>("SELECT COUNT (*) FROM HF_JOB WHERE 1 = 0");
+                return true;
             }
-            else
+            catch (OracleException ex) when (ex.Number == TableDoesNotExist)
             {
-                tableExistsQuery = @"SELECT TABLE_NAME FROM all_tables WHERE TABLE_NAME LIKE 'HF_%'";
+                return false;
             }
-
-            return connection.ExecuteScalar<string>(tableExistsQuery) != null;
         }
 
-        private static bool IndexExists(IDbConnection connection, string schemaName)
+        // HF_JOB_STATEID is the last one in the script, so an installation that stopped halfway continues on the next start.
+        private static bool IndexesExist(IDbConnection connection)
         {
-            string indexExistsQuery;
+            var owner = connection.ExecuteScalar<string>("SELECT SYS_CONTEXT ('USERENV', 'CURRENT_SCHEMA') FROM DUAL");
+            var table = "HF_JOB";
 
-            if (!string.IsNullOrEmpty(schemaName))
+            for (var i = 0; i < MaxSynonymDepth; i++)
             {
-                indexExistsQuery = $@"SELECT index_name FROM all_indexes WHERE OWNER = '{schemaName}' AND INDEX_NAME = 'HF_JOB_STATEID'";
-            }
-            else
-            {
-                indexExistsQuery = @"SELECT index_name FROM all_indexes WHERE INDEX_NAME = 'HF_JOB_STATEID'";
+                var parameters = new { OWNER = owner, NAME = table };
+
+                if (connection.ExecuteScalar<int>("SELECT COUNT (*) FROM ALL_TABLES WHERE OWNER = :OWNER AND TABLE_NAME = :NAME", parameters) > 0)
+                {
+                    return connection.ExecuteScalar<int>(
+                        "SELECT COUNT (*) FROM ALL_INDEXES WHERE TABLE_OWNER = :OWNER AND TABLE_NAME = :NAME AND INDEX_NAME = 'HF_JOB_STATEID'",
+                        parameters) > 0;
+                }
+
+                var target = connection.QueryFirstOrDefault(
+                    @"
+SELECT TABLE_OWNER, TABLE_NAME
+  FROM ALL_SYNONYMS
+ WHERE OWNER IN (:OWNER, 'PUBLIC') AND SYNONYM_NAME = :NAME
+ORDER BY DECODE (OWNER, 'PUBLIC', 1, 0)
+",
+                    parameters);
+
+                if (target == null) break;
+
+                owner = target.TABLE_OWNER;
+                table = target.TABLE_NAME;
             }
 
-            return connection.ExecuteScalar<string>(indexExistsQuery) != null;
+            // A view or a remote table: its indexes are not for this package to create.
+            return true;
+        }
+
+        private static List<string> GetStatements(string resourceName)
+        {
+            return GetStringResource(resourceName)
+                .Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .ToList();
         }
 
         private static string GetStringResource(string resourceName)

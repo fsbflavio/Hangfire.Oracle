@@ -1,6 +1,9 @@
 using System;
 using System.Data;
 using System.Diagnostics;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Transactions;
 
@@ -23,6 +26,9 @@ namespace TH.Hangfire.Oracle
         private const int DelayBetweenPasses = 100;
         private const int UniqueConstraintViolated = 1;
 
+        private const int MaxResourceLength = 100;
+        private const int HashLengthInBytes = 16;
+
         // ODP.NET waits forever by default, which would block Dispose behind a stuck renewal.
         private const int CommandTimeoutInSeconds = 15;
 
@@ -30,6 +36,7 @@ namespace TH.Hangfire.Oracle
         private readonly TimeSpan _timeout;
         private readonly TimeSpan _lease;
         private readonly CancellationToken _cancellationToken;
+        private readonly string _storedResource;
         private readonly string _ownerId = Guid.NewGuid().ToString("N");
         private readonly object _sync = new object();
 
@@ -52,6 +59,7 @@ namespace TH.Hangfire.Oracle
 
             _storage = storage ?? throw new ArgumentNullException(nameof(storage));
             Resource = resource;
+            _storedResource = FitToColumn(resource);
             _timeout = timeout;
             _cancellationToken = cancellationToken;
             _lease = lease;
@@ -94,7 +102,7 @@ namespace TH.Hangfire.Oracle
 
             if (!acquired)
             {
-                throw new OracleDistributedLockException("cannot acquire lock");
+                throw new OracleDistributedLockException(Resource);
             }
 
             lock (_sync)
@@ -104,6 +112,18 @@ namespace TH.Hangfire.Oracle
             }
 
             return this;
+        }
+
+        // Names that fit stay as they are, because older versions can share the table.
+        private static string FitToColumn(string resource)
+        {
+            if (resource == null || resource.Length <= MaxResourceLength) return resource;
+
+            using (var sha256 = SHA256.Create())
+            {
+                var hash = string.Concat(sha256.ComputeHash(Encoding.UTF8.GetBytes(resource)).Take(HashLengthInBytes).Select(b => b.ToString("x2")));
+                return resource.Substring(0, MaxResourceLength - hash.Length) + hash;
+            }
         }
 
         private bool TryTakeOverExpired(IDbConnection connection)
@@ -116,7 +136,7 @@ UPDATE HF_DISTRIBUTED_LOCK
        EXPIRE_AT = SYS_EXTRACT_UTC (SYSTIMESTAMP) + NUMTODSINTERVAL (:LEASE, 'SECOND')
  WHERE ""RESOURCE"" = :RES AND EXPIRE_AT <= SYS_EXTRACT_UTC (SYSTIMESTAMP)
 ",
-                new { OWNER_ID = _ownerId, LEASE = _lease.TotalSeconds, RES = Resource }) > 0;
+                new { OWNER_ID = _ownerId, LEASE = _lease.TotalSeconds, RES = _storedResource }) > 0;
         }
 
         private bool TryInsert(IDbConnection connection)
@@ -130,7 +150,7 @@ INSERT INTO HF_DISTRIBUTED_LOCK (""RESOURCE"", OWNER_ID, CREATED_AT, EXPIRE_AT)
        FROM DUAL
       WHERE NOT EXISTS (SELECT 1 FROM HF_DISTRIBUTED_LOCK WHERE ""RESOURCE"" = :RES))
 ",
-                    new { RES = Resource, OWNER_ID = _ownerId, LEASE = _lease.TotalSeconds }) > 0;
+                    new { RES = _storedResource, OWNER_ID = _ownerId, LEASE = _lease.TotalSeconds }) > 0;
             }
             catch (OracleException ex) when (ex.Number == UniqueConstraintViolated)
             {
@@ -153,7 +173,7 @@ UPDATE HF_DISTRIBUTED_LOCK
    SET EXPIRE_AT = SYS_EXTRACT_UTC (SYSTIMESTAMP) + NUMTODSINTERVAL (:LEASE, 'SECOND')
  WHERE ""RESOURCE"" = :RES AND OWNER_ID = :OWNER_ID
 ",
-                        new { LEASE = _lease.TotalSeconds, RES = Resource, OWNER_ID = _ownerId },
+                        new { LEASE = _lease.TotalSeconds, RES = _storedResource, OWNER_ID = _ownerId },
                         commandTimeout: CommandTimeoutInSeconds));
 
                     if (renewed == 0)
@@ -191,7 +211,7 @@ UPDATE HF_DISTRIBUTED_LOCK
 DELETE FROM HF_DISTRIBUTED_LOCK
  WHERE ""RESOURCE"" = :RES AND OWNER_ID = :OWNER_ID
 ",
-                        new { RES = Resource, OWNER_ID = _ownerId },
+                        new { RES = _storedResource, OWNER_ID = _ownerId },
                         commandTimeout: CommandTimeoutInSeconds));
 
                     if (deleted == 0)

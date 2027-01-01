@@ -17,6 +17,8 @@ namespace TH.Hangfire.Oracle
     {
         private static readonly ILog Logger = LogProvider.GetLogger(typeof(OracleWriteOnlyTransaction));
 
+        private const int MaxReasonLength = 100;
+
         private readonly OracleStorage _storage;
 
         private readonly Queue<Action<IDbConnection>> _commandQueue = new Queue<Action<IDbConnection>>();
@@ -62,11 +64,11 @@ namespace TH.Hangfire.Oracle
                 STATE_ID = stateId,
                 JOB_ID = jobId,
                 NAME = state.Name,
-                REASON = state.Reason,
+                REASON = FitReasonToColumn(state.Reason),
                 CREATED_AT = DateTime.UtcNow,
                 ID = jobId
             });
-            oracleDynamicParameters.Add("DATA", SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User),DbType.String, ParameterDirection.Input);
+            oracleDynamicParameters.Add("DATA", new NClobParameter(SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User)));
 
             QueueCommand(x => x.Execute(
                 @"
@@ -91,10 +93,10 @@ END;
             {
                 JOB_ID = jobId,
                 NAME = state.Name,
-                REASON = state.Reason,
+                REASON = FitReasonToColumn(state.Reason),
                 CREATED_AT = DateTime.UtcNow
             });
-            oracleDynamicParameters.Add("DATA", SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User), DbType.String, ParameterDirection.Input);
+            oracleDynamicParameters.Add("DATA", new NClobParameter(SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User)));
 
             QueueCommand(x => x.Execute(
                 " INSERT INTO HF_JOB_STATE (ID, JOB_ID, NAME, REASON, CREATED_AT, DATA) " +
@@ -226,7 +228,7 @@ END;
 
             var oracleDynamicParameters = new DynamicParameters();
             oracleDynamicParameters.Add("KEY", key);
-            oracleDynamicParameters.Add("VALUE", value, DbType.String, ParameterDirection.Input);
+            oracleDynamicParameters.Add("VALUE", new NClobParameter(value));
 
             QueueCommand(x => x.Execute("INSERT INTO HF_LIST (ID, KEY, VALUE) VALUES (HF_SEQUENCE.NEXTVAL, :KEY, :VALUE)", oracleDynamicParameters));
         }
@@ -253,8 +255,8 @@ END;
 
             AcquireListLock();
             QueueCommand(x => x.Execute(
-                "DELETE FROM HF_LIST WHERE KEY = :KEY AND VALUE = :VALUE",
-                new { KEY = key, VALUE = value }));
+                "DELETE FROM HF_LIST WHERE KEY = :KEY AND DBMS_LOB.COMPARE (VALUE, TO_NCLOB (:VALUE)) = 0",
+                new { KEY = key, VALUE = new NClobParameter(value) }));
         }
 
         public override void TrimList(string key, int keepStartingFrom, int keepEndingAt)
@@ -264,14 +266,14 @@ END;
             AcquireListLock();
             QueueCommand(x => x.Execute(
                 @"
-delete lst
-from List lst
-	inner join (SELECT tmp.Id, @rownum := @rownum + 1 AS rankvalue
-		  		FROM List tmp, 
-       				(SELECT @rownum := 0) r ) ranked on ranked.Id = lst.Id
-where lst.Key = @key
-    and ranked.rankvalue not between @start and @end",
-                new { key, start = keepStartingFrom + 1, end = keepEndingAt + 1 }));
+DELETE FROM HF_LIST
+ WHERE ID IN (SELECT ID
+                FROM (SELECT ID, ROW_NUMBER () OVER (ORDER BY ID DESC) AS RN
+                        FROM HF_LIST
+                       WHERE KEY = :KEY)
+               WHERE RN NOT BETWEEN :S AND :E)
+",
+                new { KEY = key, S = keepStartingFrom + 1L, E = keepEndingAt + 1L }));
         }
 
         public override void PersistHash(string key)
@@ -345,7 +347,7 @@ where lst.Key = @key
       INSERT (ID, KEY, VALUE, FIELD)
       VALUES (HF_SEQUENCE.NEXTVAL, :KEY, :VALUE, :FIELD)
 ",
-                    keyValuePairs.Select(y => new { KEY = key, FIELD = y.Key, VALUE = y.Value })));
+                    keyValuePairs.Select(y => new { KEY = key, FIELD = y.Key, VALUE = new NClobParameter(y.Value) })));
         }
 
         public override void ExpireHash(string key, TimeSpan expireIn)
@@ -391,6 +393,11 @@ where lst.Key = @key
         internal void QueueCommand(Action<IDbConnection> action)
         {
             _commandQueue.Enqueue(action);
+        }
+
+        private static string FitReasonToColumn(string reason)
+        {
+            return reason?.Length > MaxReasonLength ? reason.Substring(0, MaxReasonLength) : reason;
         }
 
         private void AcquireJobLock()

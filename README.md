@@ -75,7 +75,11 @@ Description of optional parameters:
 - `DashboardJobListLimit` - dashboard job list limit. Default is 50000.
 - `TransactionTimeout` - transaction timeout. Default is 1 minute.
 - `InvisibilityTimeout` - how long a job stays reserved for a worker that stopped renewing it, for example after a crash. Then another worker processes it. Running jobs are renewed five times in this period, so they can take longer than it. Default is 30 minutes.
-- `SchemaName` - schema name. Default is empty
+- `SchemaName` - the schema that holds the Hangfire tables, in any case. Default is empty, which uses the schema of the connection. With a connection string, Hangfire then uses a connection pool of its own, so `Max Pool Size` applies to Hangfire and to the application separately. With your own connection factory, give it a connection string that the application does not use: pooled connections stay in the Hangfire schema.
+
+### Jobs created inside a `TransactionScope`
+
+The job is created outside the caller's transaction. It stays even if the caller rolls back, and it can start before the caller commits. Create the job after the transaction is committed if this matters. This is different from Hangfire.SqlServer on .NET Framework, which joins the caller's transaction by default.
 
 ### Distributed locks
 

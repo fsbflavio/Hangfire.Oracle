@@ -54,10 +54,12 @@ namespace TH.Hangfire.Oracle
             {
                 Logger.DebugFormat("Removing outdated records from table '{0}'...", tuple.Item1);
 
-                var removedCount = 0;
+                int removedCount;
 
                 do
                 {
+                    removedCount = 0;
+
                     _storage.UseConnection(connection =>
                     {
                         try

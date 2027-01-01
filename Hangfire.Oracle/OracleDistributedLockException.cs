@@ -1,10 +1,10 @@
-﻿using System;
+﻿using Hangfire.Storage;
 
 namespace TH.Hangfire.Oracle
 {
-    public class OracleDistributedLockException : Exception
+    public class OracleDistributedLockException : DistributedLockTimeoutException
     {
-        public OracleDistributedLockException(string message) : base(message)
+        public OracleDistributedLockException(string resource) : base(resource)
         {
         }
     }

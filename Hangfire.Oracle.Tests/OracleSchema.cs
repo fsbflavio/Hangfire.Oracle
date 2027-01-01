@@ -39,7 +39,7 @@ namespace TH.Hangfire.Oracle.Tests
             using (var admin = new OracleConnection(AdminConnectionString))
             {
                 admin.Execute($"CREATE USER {_user} IDENTIFIED BY \"{_user}\" QUOTA UNLIMITED ON USERS DEFAULT TABLESPACE USERS");
-                admin.Execute($"GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE TO {_user}");
+                admin.Execute($"GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE SYNONYM TO {_user}");
             }
 
             ConnectionString = new OracleConnectionStringBuilder(AdminConnectionString)
@@ -52,11 +52,13 @@ namespace TH.Hangfire.Oracle.Tests
 
         public string ConnectionString { get; }
 
+        public string User => _user;
+
         public OracleStorage CreateStorage() => CreateStorage(new OracleStorageOptions());
 
         public OracleStorage CreateStorage(OracleStorageOptions options)
         {
-            options.SchemaName = _user;
+            options.SchemaName = options.SchemaName ?? _user;
             return new OracleStorage(ConnectionString, options);
         }
 
@@ -65,6 +67,25 @@ namespace TH.Hangfire.Oracle.Tests
             var connection = new OracleConnection(ConnectionString);
             connection.Open();
             return connection;
+        }
+
+        public void GrantHangfireObjectsTo(OracleSchema other, bool withSynonyms = false)
+        {
+            using (var connection = Open())
+            using (var otherConnection = other.Open())
+            {
+                foreach (var table in connection.Query<string>("SELECT TABLE_NAME FROM USER_TABLES").AsList())
+                {
+                    connection.Execute($"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {other.User}");
+                    if (withSynonyms) otherConnection.Execute($"CREATE SYNONYM {table} FOR {_user}.{table}");
+                }
+
+                foreach (var sequence in connection.Query<string>("SELECT SEQUENCE_NAME FROM USER_SEQUENCES").AsList())
+                {
+                    connection.Execute($"GRANT SELECT ON {sequence} TO {other.User}");
+                    if (withSynonyms) otherConnection.Execute($"CREATE SYNONYM {sequence} FOR {_user}.{sequence}");
+                }
+            }
         }
 
         public void DowngradeLockTable()
@@ -85,8 +106,10 @@ namespace TH.Hangfire.Oracle.Tests
                 {
                     // Inside the loop because the pool can still be opening connections in the background.
                     using (var connection = new OracleConnection(ConnectionString))
+                    using (var ownPool = new OracleConnection(OracleStorage.WithOwnPool(ConnectionString)))
                     {
                         OracleConnection.ClearPool(connection);
+                        OracleConnection.ClearPool(ownPool);
                     }
 
                     try

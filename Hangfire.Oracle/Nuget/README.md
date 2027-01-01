@@ -10,6 +10,14 @@ If you want to help to maintain this repo, feel free to create a Pull request.
 [Repository Url](https://github.com/fsbflavio/Hangfire.Oracle)
 
 Main Changes:  
+Fix job results above 32 KB and recurring jobs with large arguments, which could not be saved.
+
+Fix the start when another schema also has Hangfire, or when `SchemaName` is in lower case. With `SchemaName`, Hangfire now has its own connection pool, so `Max Pool Size` applies to it separately. Missing indexes are created on the first start, which can block writes to the Hangfire tables for a while.
+
+Fix lock names above 100 characters, servers that did not return to the dashboard, `GetCounter`, `TrimList` and `RemoveFromList`.
+
+Jobs can be created inside a `TransactionScope`. They are created [outside the caller's transaction](https://github.com/fsbflavio/Hangfire.Oracle#jobs-created-inside-a-transactionscope).
+
 Fix jobs longer than `InvisibilityTimeout` (30 minutes by default) being processed twice.
 
 Remove net6.0, which is out of support. The package targets net48 and net8.0.
