@@ -63,8 +63,8 @@ namespace TH.Hangfire.Oracle
                     CREATED_AT = createdAt,
                     EXPIRE_AT = createdAt.Add(expireIn)
                 });
-                oracleDynamicParameters.Add("INVOCATION_DATA", SerializationHelper.Serialize(invocationData, SerializationOption.User), DbType.String, ParameterDirection.Input);
-                oracleDynamicParameters.Add("ARGUMENTS", arguments.Arguments, DbType.String, ParameterDirection.Input);
+                oracleDynamicParameters.Add("INVOCATION_DATA", new NClobParameter(SerializationHelper.Serialize(invocationData, SerializationOption.User)));
+                oracleDynamicParameters.Add("ARGUMENTS", new NClobParameter(arguments.Arguments));
 
                 connection.Execute(
                     @" 
@@ -85,7 +85,7 @@ namespace TH.Hangfire.Oracle
                             JOB_ID = jobId,
                             NAME = parameter.Key
                         });
-                        dynamicParameters.Add("VALUE", parameter.Value, DbType.String, ParameterDirection.Input);
+                        dynamicParameters.Add("VALUE", new NClobParameter(parameter.Value));
 
                         parameterArray[parameterIndex++] = dynamicParameters;
                     }
@@ -135,7 +135,7 @@ namespace TH.Hangfire.Oracle
             {
                 var oracleDynamicParameters = new DynamicParameters();
                 oracleDynamicParameters.AddDynamicParams(new { JOB_ID = id, NAME = name });
-                oracleDynamicParameters.Add("VALUE", value, DbType.String, ParameterDirection.Input);
+                oracleDynamicParameters.Add("VALUE", new NClobParameter(value));
                 connection.Execute(
                     @" 
  MERGE INTO HF_JOB_PARAMETER JP
@@ -279,12 +279,12 @@ namespace TH.Hangfire.Oracle
                     new
                     {
                         ID = serverId,
-                        DATA = SerializationHelper.Serialize(new ServerData
+                        DATA = new NClobParameter(SerializationHelper.Serialize(new ServerData
                         {
                             WorkerCount = context.WorkerCount,
                             Queues = context.Queues,
                             StartedAt = DateTime.UtcNow,
-                        }, SerializationOption.User),
+                        }, SerializationOption.User)),
                         LAST_HEART_BEAT = DateTime.UtcNow
                     });
             });
@@ -583,7 +583,7 @@ SELECT VALUE as Value
                 {
                     var oracleDynamicParameters = new DynamicParameters();
                     oracleDynamicParameters.AddDynamicParams(new { KEY = key, FIELD = keyValuePair.Key });
-                    oracleDynamicParameters.Add("VALUE", keyValuePair.Value, DbType.String, ParameterDirection.Input);
+                    oracleDynamicParameters.Add("VALUE", new NClobParameter(keyValuePair.Value));
 
                     connection.Execute(
                         @"

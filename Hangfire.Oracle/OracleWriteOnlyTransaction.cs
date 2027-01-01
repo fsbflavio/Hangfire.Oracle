@@ -66,7 +66,7 @@ namespace TH.Hangfire.Oracle
                 CREATED_AT = DateTime.UtcNow,
                 ID = jobId
             });
-            oracleDynamicParameters.Add("DATA", SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User),DbType.String, ParameterDirection.Input);
+            oracleDynamicParameters.Add("DATA", new NClobParameter(SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User)));
 
             QueueCommand(x => x.Execute(
                 @"
@@ -94,7 +94,7 @@ END;
                 REASON = state.Reason,
                 CREATED_AT = DateTime.UtcNow
             });
-            oracleDynamicParameters.Add("DATA", SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User), DbType.String, ParameterDirection.Input);
+            oracleDynamicParameters.Add("DATA", new NClobParameter(SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User)));
 
             QueueCommand(x => x.Execute(
                 " INSERT INTO HF_JOB_STATE (ID, JOB_ID, NAME, REASON, CREATED_AT, DATA) " +
@@ -226,7 +226,7 @@ END;
 
             var oracleDynamicParameters = new DynamicParameters();
             oracleDynamicParameters.Add("KEY", key);
-            oracleDynamicParameters.Add("VALUE", value, DbType.String, ParameterDirection.Input);
+            oracleDynamicParameters.Add("VALUE", new NClobParameter(value));
 
             QueueCommand(x => x.Execute("INSERT INTO HF_LIST (ID, KEY, VALUE) VALUES (HF_SEQUENCE.NEXTVAL, :KEY, :VALUE)", oracleDynamicParameters));
         }
@@ -345,7 +345,7 @@ where lst.Key = @key
       INSERT (ID, KEY, VALUE, FIELD)
       VALUES (HF_SEQUENCE.NEXTVAL, :KEY, :VALUE, :FIELD)
 ",
-                    keyValuePairs.Select(y => new { KEY = key, FIELD = y.Key, VALUE = y.Value })));
+                    keyValuePairs.Select(y => new { KEY = key, FIELD = y.Key, VALUE = new NClobParameter(y.Value) })));
         }
 
         public override void ExpireHash(string key, TimeSpan expireIn)
