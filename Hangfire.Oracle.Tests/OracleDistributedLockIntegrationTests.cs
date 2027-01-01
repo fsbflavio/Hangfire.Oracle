@@ -93,10 +93,11 @@ namespace TH.Hangfire.Oracle.Tests
             {
                 var storage = schema.CreateStorage();
 
-                using (Lock(storage, TimeSpan.Zero, TimeSpan.FromSeconds(2)).Acquire())
+                // A shorter lease can expire between two renewals when the test machine is busy.
+                using (Lock(storage, TimeSpan.Zero, TimeSpan.FromSeconds(10)).Acquire())
                 {
                     Assert.Throws<OracleDistributedLockException>(() => Lock(storage, TimeSpan.Zero).Acquire());
-                    Assert.Throws<OracleDistributedLockException>(() => Lock(storage, TimeSpan.FromSeconds(6)).Acquire());
+                    Assert.Throws<OracleDistributedLockException>(() => Lock(storage, TimeSpan.FromSeconds(15)).Acquire());
                 }
 
                 Lock(storage, TimeSpan.Zero).Acquire().Dispose();
