@@ -106,8 +106,10 @@ namespace TH.Hangfire.Oracle.Tests
                 {
                     // Inside the loop because the pool can still be opening connections in the background.
                     using (var connection = new OracleConnection(ConnectionString))
+                    using (var ownPool = new OracleConnection(OracleStorage.WithOwnPool(ConnectionString)))
                     {
                         OracleConnection.ClearPool(connection);
+                        OracleConnection.ClearPool(ownPool);
                     }
 
                     try

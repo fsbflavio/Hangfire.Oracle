@@ -6,6 +6,8 @@ using Dapper;
 
 using Hangfire;
 
+using Oracle.ManagedDataAccess.Client;
+
 using Xunit;
 
 namespace TH.Hangfire.Oracle.Tests
@@ -117,19 +119,33 @@ namespace TH.Hangfire.Oracle.Tests
         [OracleFact]
         public void ApplicationWithTheSameConnectionString_StaysInItsOwnSchema()
         {
+            AssertApplicationStaysInItsOwnSchema("");
+            AssertApplicationStaysInItsOwnSchema(";");
+        }
+
+        private static void AssertApplicationStaysInItsOwnSchema(string endOfConnectionString)
+        {
             using (var owner = new OracleSchema())
             using (var application = new OracleSchema())
             {
                 owner.CreateStorage();
                 owner.GrantHangfireObjectsTo(application);
 
-                AssertWorks(new OracleStorage(application.ConnectionString, new OracleStorageOptions { SchemaName = owner.User }));
+                var connectionString = application.ConnectionString + endOfConnectionString;
+                AssertWorks(new OracleStorage(connectionString, new OracleStorageOptions { SchemaName = owner.User }));
 
-                using (var first = application.Open())
-                using (var second = application.Open())
-                using (var third = application.Open())
+                using (var first = new OracleConnection(connectionString))
+                using (var second = new OracleConnection(connectionString))
                 {
-                    Assert.All(new[] { first, second, third }, c => Assert.Equal(application.User, CurrentSchema(c)));
+                    first.Open();
+                    second.Open();
+                    Assert.All(new[] { first, second }, c => Assert.Equal(application.User, CurrentSchema(c)));
+                    OracleConnection.ClearPool(first);
+                }
+
+                using (var hangfire = new OracleConnection(OracleStorage.WithOwnPool(connectionString)))
+                {
+                    OracleConnection.ClearPool(hangfire);
                 }
             }
         }

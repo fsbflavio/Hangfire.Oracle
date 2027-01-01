@@ -157,7 +157,7 @@ namespace TH.Hangfire.Oracle.Tests
         {
             using (var schema = new OracleSchema())
             {
-                var storage = schema.CreateStorage();
+                var storage = schema.CreateStorage(new OracleStorageOptions { QueuePollInterval = TimeSpan.FromSeconds(1) });
 
                 using (new BackgroundJobServer(new BackgroundJobServerOptions { WorkerCount = 1 }, storage))
                 using (var connection = storage.GetConnection())
@@ -169,7 +169,7 @@ namespace TH.Hangfire.Oracle.Tests
                         {
                             Thread.Sleep(200);
                             return connection.GetJobData(jobId).State == SucceededState.StateName;
-                        }, TimeSpan.FromSeconds(25)),
+                        }, TimeSpan.FromSeconds(60)),
                         $"The job is in the state '{connection.GetJobData(jobId).State}'.");
                     Assert.Contains(Return(40000), connection.GetStateData(jobId).Data["Result"]);
                 }

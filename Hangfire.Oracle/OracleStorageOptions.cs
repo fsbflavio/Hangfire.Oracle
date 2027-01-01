@@ -1,12 +1,17 @@
 using System;
 using System.Data;
+using System.Text.RegularExpressions;
 
 namespace TH.Hangfire.Oracle
 {
     public class OracleStorageOptions
     {
+        // It goes into ALTER SESSION, which does not accept parameters. Unquoted, Oracle accepts it in any case.
+        private static readonly Regex ValidSchemaName = new Regex(@"^(\p{L}[\p{L}\p{N}_$#]*|""[^""\0]+"")\z", RegexOptions.CultureInvariant);
+
         private TimeSpan _queuePollInterval;
         private TimeSpan _invisibilityTimeout;
+        private string _schemaName;
 
         public OracleStorageOptions()
         {
@@ -68,6 +73,21 @@ namespace TH.Hangfire.Oracle
             }
         }
 
-        public string SchemaName { get; set; }
+        /// <summary>
+        /// The schema that holds the Hangfire tables, in any case. Only a name that needs quotes is written with them.
+        /// </summary>
+        public string SchemaName
+        {
+            get => _schemaName;
+            set
+            {
+                if (!string.IsNullOrWhiteSpace(value) && !ValidSchemaName.IsMatch(value))
+                {
+                    throw new ArgumentException($"The SchemaName property value should be a valid Oracle schema name. Given: {value}.", nameof(value));
+                }
+
+                _schemaName = value;
+            }
+        }
     }
 }

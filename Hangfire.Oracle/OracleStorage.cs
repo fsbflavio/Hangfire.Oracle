@@ -57,6 +57,11 @@ namespace TH.Hangfire.Oracle
             }
 
             _options = options ?? throw new ArgumentNullException(nameof(options));
+            if (!string.IsNullOrWhiteSpace(options.SchemaName))
+            {
+                _connectionString = WithOwnPool(connectionString);
+            }
+
             PrepareSchemaIfNecessary(options);
 
             InitializeQueueProviders();
@@ -168,6 +173,10 @@ namespace TH.Hangfire.Oracle
         {
             return nameOrConnectionString.Contains(";");
         }
+
+        // Pooled connections keep CURRENT_SCHEMA, so the application must not get one that Hangfire used.
+        // ODP.NET has a pool for each distinct connection string, and an extra semicolon changes nothing else.
+        internal static string WithOwnPool(string connectionString) => connectionString + ";";
 
         internal void UseTransaction([InstantHandle] Action<IDbConnection> action)
         {
