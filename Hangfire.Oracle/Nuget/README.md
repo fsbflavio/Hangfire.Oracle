@@ -16,6 +16,8 @@ Add `CommandTimeout`, to limit how long each query can take. It is empty by defa
 
 Fix dashboard counters that could be wrong, and counter rows that piled up.
 
+Fix a deadlock that could prevent the start when upgrading from 1.8.21.1 or earlier while older servers are running.
+
 Fix job results above 32 KB and recurring jobs with large arguments, which could not be saved.
 
 Fix the start when another schema also has Hangfire, or when `SchemaName` is in lower case. With `SchemaName`, Hangfire now has its own connection pool, so `Max Pool Size` applies to it separately. Missing indexes are created on the first start, which can block writes to the Hangfire tables for a while.

@@ -19,6 +19,7 @@ namespace TH.Hangfire.Oracle
         private static readonly ILog Log = LogProvider.GetLogger(typeof(OracleStorage));
 
         private const int ResourceBusy = 54;
+        private const int Deadlock = 60;
         private const int InvalidIdentifier = 904;
         private const int TableDoesNotExist = 942;
         private const int ObjectNameAlreadyUsed = 955;
@@ -160,6 +161,7 @@ namespace TH.Hangfire.Oracle
         private static bool IsCausedByConcurrentUse(OracleException ex)
         {
             return ex.Number == ResourceBusy
+                   || ex.Number == Deadlock
                    || ex.Number == ConcurrentDdl
                    || ex.Number == DuplicateKeysFound
                    || ex.Number == ObjectNameAlreadyUsed;

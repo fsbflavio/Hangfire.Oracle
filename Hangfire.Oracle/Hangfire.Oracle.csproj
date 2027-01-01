@@ -16,7 +16,7 @@
 		<AssemblyVersion>1.8.25.3</AssemblyVersion>
 		<AssemblyName>Hangfire.Oracle</AssemblyName>
 		<RootNamespace>Hangfire.Oracle</RootNamespace>
-		<PackageReleaseNotes>Add UseOracleStorage and CommandTimeout. Fix dashboard counters that could be wrong and pile up. TransactionTimeout is obsolete.</PackageReleaseNotes>
+		<PackageReleaseNotes>Add UseOracleStorage and CommandTimeout. Fix dashboard counters that could be wrong and pile up, and a deadlock when upgrading from 1.8.21.1 or earlier. TransactionTimeout is obsolete.</PackageReleaseNotes>
 		<PackageVersion>1.8.25.3</PackageVersion>
 	</PropertyGroup>
 	<ItemGroup>
