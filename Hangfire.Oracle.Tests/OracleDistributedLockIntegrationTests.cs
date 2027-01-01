@@ -17,6 +17,7 @@ namespace TH.Hangfire.Oracle.Tests
 {
     public class OracleDistributedLockIntegrationTests
     {
+        private const int Deadlock = 60;
         private const string Res = "res";
         private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(60);
 
@@ -191,7 +192,14 @@ namespace TH.Hangfire.Oracle.Tests
                                     {
                                     }
 
-                                    LegacyLock.Release(connection, Res);
+                                    try
+                                    {
+                                        LegacyLock.Release(connection, Res);
+                                    }
+                                    catch (OracleException ex) when (ex.Number == Deadlock)
+                                    {
+                                        // The old version leaves duplicate rows, and two sessions can delete them in a different order.
+                                    }
                                 }
                             }
                         }, TaskCreationOptions.LongRunning)).ToArray();
@@ -215,6 +223,52 @@ namespace TH.Hangfire.Oracle.Tests
 
                     Lock(schema.CreateStorage(), TimeSpan.Zero).Acquire().Dispose();
                 }
+            }
+        }
+
+        [OracleFact]
+        public void Upgrade_Works_WhenItDeadlocksWithTheOldVersion()
+        {
+            using (var schema = new OracleSchema())
+            using (var oldServer = schema.Open())
+            {
+                schema.CreateStorage();
+                schema.DowngradeLockTable();
+
+                for (var age = 0; age < 4; age++)
+                {
+                    oldServer.Execute(@"INSERT INTO HF_DISTRIBUTED_LOCK (""RESOURCE"", CREATED_AT) VALUES (:RES, :CREATED)", new { RES = Res, CREATED = DateTime.UtcNow.AddMinutes(-age) });
+                }
+
+                using (var transaction = oldServer.BeginTransaction())
+                {
+                    // The middle one of the three rows that the upgrade deletes, so it holds another one whatever its order is.
+                    Assert.Equal(1, oldServer.Execute("DELETE FROM HF_DISTRIBUTED_LOCK WHERE CREATED_AT = (SELECT MIN (CREATED_AT) FROM HF_DISTRIBUTED_LOCK WHERE CREATED_AT > (SELECT MIN (CREATED_AT) FROM HF_DISTRIBUTED_LOCK))"));
+
+                    var upgrade = Task.Run(() => schema.CreateStorage());
+                    using (var admin = new OracleConnection(OracleSchema.AdminConnectionString))
+                    {
+                        Assert.True(SpinWait.SpinUntil(() =>
+                        {
+                            Thread.Sleep(100);
+                            return admin.ExecuteScalar<int>("SELECT COUNT (*) FROM V$SESSION WHERE USERNAME = :NAME AND BLOCKING_SESSION IS NOT NULL", new { NAME = schema.User }) > 0;
+                        }, TimeSpan.FromSeconds(20)));
+                    }
+
+                    try
+                    {
+                        LegacyLock.Release(oldServer, Res);
+                        transaction.Commit();
+                    }
+                    catch (OracleException ex) when (ex.Number == Deadlock)
+                    {
+                        transaction.Rollback();
+                    }
+
+                    upgrade.GetAwaiter().GetResult();
+                }
+
+                Lock(schema.CreateStorage(), TimeSpan.Zero).Acquire().Dispose();
             }
         }
 
