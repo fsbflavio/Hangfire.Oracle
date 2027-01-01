@@ -312,14 +312,17 @@ namespace TH.Hangfire.Oracle
                 throw new ArgumentNullException(nameof(serverId));
             }
 
-            _storage.UseConnection(connection =>
-            {
+            var updated = _storage.UseConnection(connection =>
                 connection.Execute(
                     " UPDATE HF_SERVER" +
                     "    SET LAST_HEART_BEAT = :NOW" +
                     "  WHERE ID = :ID",
-                    new { NOW = DateTime.UtcNow, ID = serverId });
-            });
+                    new { NOW = DateTime.UtcNow, ID = serverId }));
+
+            if (updated == 0)
+            {
+                throw new BackgroundServerGoneException();
+            }
         }
 
         public override int RemoveTimedOutServers(TimeSpan timeOut)
