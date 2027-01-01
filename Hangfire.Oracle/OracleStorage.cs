@@ -1,5 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+#if NETFRAMEWORK
+using System.Configuration;
+#endif
 using System.Data;
 using System.Linq;
 using System.Text;
@@ -50,19 +53,11 @@ namespace TH.Hangfire.Oracle
                 throw new ArgumentNullException(nameof(connectionString));
             }
 
-            if (IsConnectionString(connectionString))
-            {
-                _connectionString = connectionString;
-            }
-            else
-            {
-                throw new ArgumentException($"Could not find connection string with name '{connectionString}' in application config file");
-            }
-
+            _connectionString = GetConnectionString(connectionString);
             _options = options ?? throw new ArgumentNullException(nameof(options));
             if (!string.IsNullOrWhiteSpace(options.SchemaName))
             {
-                _connectionString = WithOwnPool(connectionString);
+                _connectionString = WithOwnPool(_connectionString);
             }
 
             PrepareSchemaIfNecessary(options);
@@ -70,6 +65,11 @@ namespace TH.Hangfire.Oracle
             InitializeQueueProviders();
         }       
      
+        public OracleStorage(Func<IDbConnection> connectionFactory)
+            : this(connectionFactory, new OracleStorageOptions())
+        {
+        }
+
         public OracleStorage(Func<IDbConnection> connectionFactory, OracleStorageOptions options)
         {
             _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
@@ -172,6 +172,18 @@ namespace TH.Hangfire.Oracle
             return new OracleStorageConnection(this);
         }
 
+        private static string GetConnectionString(string nameOrConnectionString)
+        {
+            if (IsConnectionString(nameOrConnectionString)) return nameOrConnectionString;
+
+#if NETFRAMEWORK
+            return ConfigurationManager.ConnectionStrings[nameOrConnectionString]?.ConnectionString
+                   ?? throw new ArgumentException($"Could not find connection string with name '{nameOrConnectionString}' in application config file");
+#else
+            throw new ArgumentException("The value is not a connection string. The name of a connection string is accepted only on .NET Framework.", nameof(nameOrConnectionString));
+#endif
+        }
+
         private static bool IsConnectionString(string nameOrConnectionString)
         {
             return nameOrConnectionString.Contains(";");
@@ -220,6 +232,11 @@ namespace TH.Hangfire.Oracle
             try
             {
                 connection = CreateAndOpenConnection();
+                if (_options.CommandTimeout.HasValue)
+                {
+                    connection = new CommandTimeoutConnection(connection, _options.CommandTimeout.Value);
+                }
+
                 return func(connection);
             }
             finally

@@ -45,6 +45,7 @@
 	<ItemGroup Condition=" '$(TargetFramework)' == 'net48' ">
 		<PackageReference Include="Oracle.ManagedDataAccess" Version="23.26.400" />
 		<PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
+		<Reference Include="System.Configuration" />
 		<Reference Include="System.Transactions" />
 	</ItemGroup>
 

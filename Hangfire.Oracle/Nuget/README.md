@@ -1,4 +1,4 @@
-# Hangfire.Oracle.Core Implementation
+# Hangfire.Oracle
 This package is an implementation for Hangfire for Oracle.
 
 The idea is to keep it updated with [Microsoft life cycle](https://dotnet.microsoft.com/en-us/learn/dotnet/what-is-dotnet-framework)
