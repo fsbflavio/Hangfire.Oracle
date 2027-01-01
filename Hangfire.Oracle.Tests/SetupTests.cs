@@ -2,9 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
-using System.Diagnostics;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Dapper;
 
@@ -80,14 +80,16 @@ namespace TH.Hangfire.Oracle.Tests
                 {
                     var jobId = connection.CreateExpiredJob(Job.FromExpression(() => Thread.Yield()), new Dictionary<string, string> { ["P"] = "before" }, DateTime.UtcNow, TimeSpan.FromDays(1));
 
-                    using (blocker.BeginTransaction())
+                    using (var transaction = blocker.BeginTransaction())
                     {
                         blocker.Execute("UPDATE HF_JOB_PARAMETER SET VALUE = 'blocked'");
-                        var waiting = Stopwatch.StartNew();
+                        var update = Task.Run(() => connection.SetJobParameter(jobId, "P", "after"));
 
-                        Assert.Throws<OracleException>(() => connection.SetJobParameter(jobId, "P", "after"));
+                        // Releases the row after 20 seconds, so that a command that is not cancelled succeeds instead of hanging.
+                        Task.WaitAny(new Task[] { update }, TimeSpan.FromSeconds(20));
+                        transaction.Rollback();
 
-                        Assert.InRange(waiting.Elapsed.TotalSeconds, 1, 20);
+                        Assert.Equal(1013, Assert.Throws<OracleException>(() => update.GetAwaiter().GetResult()).Number);
                     }
 
                     connection.SetJobParameter(jobId, "P", "after");

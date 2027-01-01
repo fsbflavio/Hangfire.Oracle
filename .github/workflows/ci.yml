@@ -17,7 +17,6 @@ env:
   ORACLE_IMAGE: gvenzl/oracle-free:23-slim-faststart
   # The database lives only inside the runner, so this password protects nothing.
   ORACLE_PASSWORD: ci
-  HANGFIRE_ORACLE_TEST_CONNECTION: User Id=system;Password=ci;Data Source=127.0.0.1:1521/FREEPDB1
   TEST_PROJECT: Hangfire.Oracle.Tests/Hangfire.Oracle.Tests.csproj
 
 jobs:
@@ -37,8 +36,10 @@ jobs:
       - name: Start Oracle
         if: hashFiles('Hangfire.Oracle.Tests/*.csproj') != ''
         run: |
-          docker run -d --name oracle -p 1521:1521 -e ORACLE_PASSWORD="$ORACLE_PASSWORD" "$ORACLE_IMAGE"
-          timeout 300 bash -c 'until docker exec oracle healthcheck.sh; do sleep 2; done' || { docker logs oracle; exit 1; }
+          bash .github/start-oracle.sh "$ORACLE_PASSWORD" "$ORACLE_IMAGE"
+          # Not 127.0.0.1: port forwarding there loses the out-of-band breaks that cancel a command.
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' oracle)
+          echo "HANGFIRE_ORACLE_TEST_CONNECTION=User Id=system;Password=$ORACLE_PASSWORD;Data Source=$ip:1521/FREEPDB1" >> "$GITHUB_ENV"
 
       - name: Test
         if: hashFiles('Hangfire.Oracle.Tests/*.csproj') != ''
@@ -66,8 +67,10 @@ jobs:
           # WSL stops the distribution, and the database with it, when no process is left in it.
           Start-Process wsl -ArgumentList '-d Ubuntu-24.04 -u root -- sleep infinity' -WindowStyle Hidden
           wsl -d Ubuntu-24.04 -u root -- bash -c "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq docker.io && (systemctl start docker || service docker start)"
-          wsl -d Ubuntu-24.04 -u root -- docker run -d --name oracle -p 1521:1521 -e ORACLE_PASSWORD=$env:ORACLE_PASSWORD $env:ORACLE_IMAGE
-          wsl -d Ubuntu-24.04 -u root -- bash -c "timeout 300 bash -c 'until docker exec oracle healthcheck.sh; do sleep 2; done' || { docker logs oracle; exit 1; }"
+          wsl -d Ubuntu-24.04 -u root -- bash .github/start-oracle.sh $env:ORACLE_PASSWORD $env:ORACLE_IMAGE
+          # Not 127.0.0.1: port forwarding there loses the out-of-band breaks that cancel a command.
+          $ip = (wsl -d Ubuntu-24.04 -u root -- hostname -I).Trim().Split(' ')[0]
+          "HANGFIRE_ORACLE_TEST_CONNECTION=User Id=system;Password=$env:ORACLE_PASSWORD;Data Source=${ip}:1521/FREEPDB1" >> $env:GITHUB_ENV
 
       - name: Test
         if: hashFiles('Hangfire.Oracle.Tests/*.csproj') != ''
