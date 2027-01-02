@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -190,15 +191,16 @@ namespace TH.Hangfire.Oracle.Tests
             Assert.Equal(new[] { expected }, timeouts);
         }
 
-        // Without a database, to count every check in a short interval.
+        // Without a database, to see when each check happens.
         [Fact]
         public void IntervalBelowTheMinimum_DoesNotFloodTheDatabase()
         {
-            var checks = new List<DateTime>();
+            var clock = Stopwatch.StartNew();
+            var checks = new List<TimeSpan>();
             var options = new OracleStorageOptions { PrepareSchemaIfNecessary = false, QueuePollInterval = TimeSpan.FromMilliseconds(1) };
             var storage = new OracleStorage(() => new FakeConnection(_ =>
             {
-                checks.Add(DateTime.UtcNow);
+                checks.Add(clock.Elapsed);
                 return 0;
             }), options);
 
@@ -207,7 +209,10 @@ namespace TH.Hangfire.Oracle.Tests
                 Assert.Throws<OperationCanceledException>(() => new OracleJobQueue(storage, options).Dequeue(new[] { "default" }, stop.Token));
             }
 
-            Assert.InRange(checks.Count, 3, 15);
+            // The first two are immediate: one before the worker waits for its turn, and one when it gets it.
+            var pauses = checks.Skip(2).Zip(checks.Skip(1), (next, previous) => (next - previous).TotalMilliseconds).ToList();
+            Assert.NotEmpty(pauses);
+            Assert.All(pauses, pause => Assert.True(pause > 50, $"Only {pause} ms between two checks."));
         }
     }
 }
