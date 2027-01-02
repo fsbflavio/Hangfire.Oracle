@@ -18,7 +18,7 @@ Hangfire.Oracle keeps parity with the main Hangfire project as much as possible.
 Oracle storage implementation of [Hangfire](http://hangfire.io/) - fire-and-forget, delayed and recurring tasks runner for .NET. Scalable and reliable background job runner. Supports multiple servers, CPU and I/O intensive, long-running and short-running jobs.
 
 ## Installation
-The package works with Oracle Database 19c or later, which are the versions that the [Oracle driver supports](https://docs.oracle.com/en/database/oracle/oracle-database/26/odpnt/InstallSystemRequirements.html).
+The package works with Oracle Database 19c or later, which are the versions that the [Oracle driver supports](https://docs.oracle.com/en/database/oracle/oracle-database/26/odpnt/InstallSystemRequirements.html). Every change is tested on Oracle 23 (Free) with .NET Framework 4.8, .NET 8 and .NET 10, and on Oracle 21 (XE) with .NET 8. Oracle 19c itself is not tested, because there is no free image of it.
 
 Run the following command in the NuGet Package Manager console:
 

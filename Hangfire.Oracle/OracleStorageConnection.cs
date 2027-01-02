@@ -286,7 +286,7 @@ namespace TH.Hangfire.Oracle
       USING (SELECT 1 FROM DUAL) SRC
          ON (S.ID = :ID)
  WHEN MATCHED THEN
-      UPDATE SET LAST_HEART_BEAT = :LAST_HEART_BEAT
+      UPDATE SET DATA = :DATA, LAST_HEART_BEAT = :LAST_HEART_BEAT
  WHEN NOT MATCHED THEN
       INSERT (ID, DATA, LAST_HEART_BEAT)
       VALUES (:ID, :DATA, :LAST_HEART_BEAT)
@@ -378,10 +378,11 @@ namespace TH.Hangfire.Oracle
             return _storage.UseConnection(connection =>
                 connection.Query<string>(@"
 SELECT VALUE as Value
-  FROM (SELECT VALUE, RANK () OVER (ORDER BY ID) AS RANK
+  FROM (SELECT VALUE, RANK () OVER (ORDER BY SCORE, ID) AS RANK
           FROM HF_SET
          WHERE KEY = :KEY)
  WHERE RANK BETWEEN :S AND :E
+ ORDER BY RANK
 ",
                         new { KEY = key, S = startingFrom + 1, E = endingAt + 1 }).ToList());
         }
