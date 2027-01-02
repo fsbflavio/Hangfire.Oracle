@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Dapper;
 
@@ -138,6 +139,55 @@ namespace TH.Hangfire.Oracle.Tests
                     SpinWait.SpinUntil(() => { Thread.Sleep(100); return test.Rows("HF_JOB_QUEUE") == 0; }, TimeSpan.FromSeconds(5)),
                     "The worker still waits for the job.");
             }
+        }
+
+        [OracleFact]
+        public void JobThatIsGivenBack_WakesUpAWaitingWorker()
+        {
+            using (var test = new TestStorage(new OracleStorageOptions { QueuePollInterval = TimeSpan.FromMinutes(5) }))
+            using (var stop = new CancellationTokenSource(Timeout))
+            {
+                var queues = new[] { "default" };
+                var jobId = test.CreateJob();
+                test.Write(t => t.AddToQueue("default", jobId));
+
+                var job = test.Connection.FetchNextJob(queues, stop.Token);
+                var waiting = Task.Factory.StartNew(() => test.Connection.FetchNextJob(queues, stop.Token), TaskCreationOptions.LongRunning);
+                Thread.Sleep(3000);
+                Assert.False(waiting.IsCompleted);
+
+                job.Dispose();
+
+                Assert.True(Task.WaitAny(new Task[] { waiting }, TimeSpan.FromSeconds(10)) == 0, "The worker was not woken up.");
+                Assert.Equal(jobId, waiting.Result.JobId);
+                waiting.Result.RemoveFromQueue();
+                waiting.Result.Dispose();
+            }
+        }
+
+        // A check that never ends would keep the other workers waiting for their turn. Without a database, to read the timeout.
+        [Theory]
+        [InlineData(null, 30)]
+        [InlineData(7, 7)]
+        public void QueueCheck_AlwaysHasATimeout(int? configured, int expected)
+        {
+            var timeouts = new List<int>();
+            var options = new OracleStorageOptions { PrepareSchemaIfNecessary = false };
+            if (configured.HasValue) options.CommandTimeout = TimeSpan.FromSeconds(configured.Value);
+
+            using (var stop = new CancellationTokenSource())
+            {
+                var storage = new OracleStorage(() => new FakeConnection(command =>
+                {
+                    timeouts.Add(command.CommandTimeout);
+                    stop.Cancel();
+                    return 0;
+                }), options);
+
+                Assert.ThrowsAny<OperationCanceledException>(() => new OracleJobQueue(storage, options).Dequeue(new[] { "default" }, stop.Token));
+            }
+
+            Assert.Equal(new[] { expected }, timeouts);
         }
 
         // Without a database, to count every check in a short interval.
