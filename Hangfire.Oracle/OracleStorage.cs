@@ -36,6 +36,7 @@ namespace TH.Hangfire.Oracle
         private readonly Dictionary<string, bool> _features =
            new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
            {
+                { JobStorageFeatures.ExtendedApi, true },
                 { JobStorageFeatures.JobQueueProperty, true }
            };
 

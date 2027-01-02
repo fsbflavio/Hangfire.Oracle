@@ -469,7 +469,8 @@ SELECT Id
                 return new JobList<EnqueuedJobDto>(new List<KeyValuePair<string, EnqueuedJobDto>>(0));
             }
 
-            var jobs = connection.Query<SqlJob>(enqueuedJobsSql, new { JOB_IDS = enumerable }).ToList();
+            var jobsById = connection.Query<SqlJob>(enqueuedJobsSql, new { JOB_IDS = enumerable }).ToDictionary(x => x.Id);
+            var jobs = enumerable.Where(jobsById.ContainsKey).Select(id => jobsById[id]).ToList();
 
             return DeserializeJobs(jobs,
                 (sqlJob, job, stateData) => new EnqueuedJobDto
@@ -490,7 +491,15 @@ SELECT Id
  LEFT JOIN HF_JOB_STATE S ON S.ID = J.STATE_ID
   WHERE J.ID IN :JOB_IDS";
 
-            var jobs = connection.Query<SqlJob>(fetchedJobsSql, new { JOB_IDS = jobIds }).ToList();
+            var ids = jobIds.ToArray();
+
+            // For an empty list, Dapper writes a SELECT without FROM, which Oracle accepts only from version 23.
+            if (ids.Length == 0)
+            {
+                return new JobList<FetchedJobDto>(new List<KeyValuePair<string, FetchedJobDto>>(0));
+            }
+
+            var jobs = connection.Query<SqlJob>(fetchedJobsSql, new { JOB_IDS = ids }).ToList();
 
             var result = new List<KeyValuePair<string, FetchedJobDto>>(jobs.Count);
 

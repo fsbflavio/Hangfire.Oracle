@@ -199,6 +199,20 @@ namespace TH.Hangfire.Oracle.Tests
         }
 
         [Fact]
+        public void Storage_DeclaresItsComponentsAndFeatures()
+        {
+            var storage = new OracleStorage(() => new FakeConnection(_ => 0), new OracleStorageOptions { PrepareSchemaIfNecessary = false });
+
+#pragma warning disable 618
+            Assert.Equal(new[] { typeof(ExpirationManager), typeof(CountersAggregator) }, storage.GetComponents().Select(c => c.GetType()));
+#pragma warning restore 618
+            Assert.True(storage.HasFeature(JobStorageFeatures.ExtendedApi));
+            Assert.True(storage.HasFeature(JobStorageFeatures.JobQueueProperty));
+            Assert.False(storage.HasFeature(JobStorageFeatures.Connection.BatchedGetFirstByLowest));
+            Assert.Throws<ArgumentNullException>(() => storage.HasFeature(null));
+        }
+
+        [Fact]
         public void Log_SaysOracle()
         {
             var log = new ListLog();

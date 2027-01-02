@@ -20,15 +20,25 @@ env:
   TEST_PROJECT: Hangfire.Oracle.Tests/Hangfire.Oracle.Tests.csproj
 
 jobs:
-  net8:
-    name: net8.0 (Linux)
+  linux:
+    name: ${{ matrix.framework }} on Oracle ${{ matrix.oracle }} (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { framework: net8.0, oracle: Free 23, image: 'gvenzl/oracle-free:23-slim-faststart', service: FREEPDB1 }
+          - { framework: net10.0, oracle: Free 23, image: 'gvenzl/oracle-free:23-slim-faststart', service: FREEPDB1 }
+          # There is no free image of 19c. This is the closest version that has one.
+          - { framework: net8.0, oracle: XE 21, image: 'gvenzl/oracle-xe:21-slim-faststart', service: XEPDB1 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Build all targets
         run: dotnet build Hangfire.Oracle/Hangfire.Oracle.csproj -c Release --nologo
@@ -36,24 +46,24 @@ jobs:
       - name: Start Oracle
         if: hashFiles('Hangfire.Oracle.Tests/*.csproj') != ''
         run: |
-          bash .github/start-oracle.sh "$ORACLE_PASSWORD" "$ORACLE_IMAGE"
+          bash .github/start-oracle.sh "$ORACLE_PASSWORD" "${{ matrix.image }}"
           # Not 127.0.0.1: port forwarding there loses the out-of-band breaks that cancel a command.
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' oracle)
-          echo "HANGFIRE_ORACLE_TEST_CONNECTION=User Id=system;Password=$ORACLE_PASSWORD;Data Source=$ip:1521/FREEPDB1" >> "$GITHUB_ENV"
+          echo "HANGFIRE_ORACLE_TEST_CONNECTION=User Id=system;Password=$ORACLE_PASSWORD;Data Source=$ip:1521/${{ matrix.service }}" >> "$GITHUB_ENV"
 
       - name: Test
         if: hashFiles('Hangfire.Oracle.Tests/*.csproj') != ''
-        run: dotnet test "$TEST_PROJECT" -c Release -f net8.0 --nologo --logger "console;verbosity=normal"
+        run: dotnet test "$TEST_PROJECT" -c Release -f ${{ matrix.framework }} --nologo --logger "console;verbosity=normal"
 
   net48:
-    name: net48 (Windows)
+    name: net48 on Oracle Free 23 (Windows)
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: Build
         run: dotnet build Hangfire.Oracle/Hangfire.Oracle.csproj -c Release -f net48 --nologo
@@ -98,7 +108,7 @@ jobs:
 
   publish:
     name: Publish to NuGet
-    needs: [version, net8, net48]
+    needs: [version, linux, net48]
     if: needs.version.outputs.publish == 'true'
     runs-on: windows-2025
     timeout-minutes: 15

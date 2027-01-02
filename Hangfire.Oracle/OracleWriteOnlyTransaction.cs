@@ -194,7 +194,14 @@ END;
             AcquireSetLock();
             QueueCommand(x =>
                 x.Execute(
-                    "INSERT INTO HF_SET (ID, KEY, VALUE, SCORE) VALUES (HF_SEQUENCE.NEXTVAL, :KEY, :VALUE, 0.0)",
+                    @"
+ MERGE INTO HF_SET H
+      USING (SELECT 1 FROM DUAL) SRC
+         ON (H.KEY = :KEY AND H.VALUE = :VALUE)
+ WHEN NOT MATCHED THEN
+      INSERT (ID, KEY, VALUE, SCORE)
+      VALUES (HF_SEQUENCE.NEXTVAL, :KEY, :VALUE, 0.0)
+",
                     items.Select(value => new { KEY = key, VALUE = value }).ToList()));
         }
 
