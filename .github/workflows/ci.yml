@@ -40,6 +40,11 @@ jobs:
             8.0.x
             10.0.x
 
+      - name: Check that the changelog has the version
+        run: |
+          version=$(grep -oP '(?<=<PackageVersion>)[^<]+' Hangfire.Oracle/Hangfire.Oracle.csproj | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+)\.0$/\1/')
+          tr -d '\r' < CHANGELOG.md | grep -qxF "## $version" || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+
       - name: Build all targets
         run: dotnet build Hangfire.Oracle/Hangfire.Oracle.csproj -c Release --nologo
 
