@@ -37,10 +37,18 @@ namespace TH.Hangfire.Oracle
            new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
            {
                 { JobStorageFeatures.ExtendedApi, true },
-                { JobStorageFeatures.JobQueueProperty, true }
+                { JobStorageFeatures.JobQueueProperty, true },
+                { JobStorageFeatures.Connection.BatchedGetFirstByLowest, true },
+                { JobStorageFeatures.Connection.GetUtcDateTime, true }
            };
 
         public virtual PersistentJobQueueProviderCollection QueueProviders { get; private set; }
+
+        /// <summary>
+        /// A job in a queue of this package is committed together with its data. A queue outside the database can hand
+        /// the job out before that, and Hangfire must then wait for the data.
+        /// </summary>
+        public override bool LinearizableReads => QueueProviders.All(provider => provider is OracleJobQueueProvider);
 
         public OracleStorage(string connectionString)
             : this(connectionString, new OracleStorageOptions())

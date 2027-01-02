@@ -94,7 +94,7 @@ configuration.UseOracleStorage(connectionString, new OracleStorageOptions
 
 | Option | Default | What it does |
 |---|---|---|
-| `QueuePollInterval` | 15 seconds | How often each worker looks for new jobs |
+| `QueuePollInterval` | 15 seconds | [How often a server looks for jobs created by other processes](docs/configuration.md#queuepollinterval) |
 | `InvisibilityTimeout` | 30 minutes | How long until the job of a crashed worker runs again. [Use the same value on every server](docs/configuration.md#invisibilitytimeout) |
 | `SchemaName` | The connection's schema | [The schema that holds the tables](docs/configuration.md#schemaname) |
 | `PrepareSchemaIfNecessary` | `true` | Creates and upgrades the tables on start |

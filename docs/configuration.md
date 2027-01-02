@@ -25,6 +25,17 @@ With a connection string, Hangfire then has a connection pool of its own, so `Ma
 
 With your own connection factory, give it a connection string that the application does not use. Pooled connections stay in the Hangfire schema.
 
+## QueuePollInterval
+
+How often an idle server looks for new jobs. All its workers together make one query in each interval, whatever `WorkerCount` is.
+
+- **Jobs created by the same process** start at once if they use the same storage, which is the normal setup. The interval does not matter.
+- **Jobs created by another process**, such as a website with a separate Hangfire server, can wait for the whole interval. If 15 seconds is too long, use 1 to 5 seconds. One second costs about one small query a second for each server.
+
+Values below 1 second also work. The minimum is 100 milliseconds, and lower values count as that.
+
+Scheduled jobs also depend on [`SchedulePollingInterval`](https://docs.hangfire.io/en/latest/background-methods/calling-methods-with-delay.html), an option of the Hangfire server.
+
 ## InvisibilityTimeout
 
 How long a job stays reserved for a worker that stopped renewing it, for example after a crash. Then another worker runs it.
