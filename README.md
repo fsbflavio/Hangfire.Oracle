@@ -17,12 +17,10 @@ Hangfire.Oracle keeps parity with the main Hangfire project as much as possible.
 
 Oracle storage implementation of [Hangfire](http://hangfire.io/) - fire-and-forget, delayed and recurring tasks runner for .NET. Scalable and reliable background job runner. Supports multiple servers, CPU and I/O intensive, long-running and short-running jobs.
 
-**Some features of Oracle storage implementation is under development!**
-
 ## Installation
-Install Oracle
+The package works with Oracle Database 19c or later, which are the versions that the [Oracle driver supports](https://docs.oracle.com/en/database/oracle/oracle-database/26/odpnt/InstallSystemRequirements.html).
 
-Run the following command in the NuGet Package Manager console to install Hangfire.Oracle.Core:
+Run the following command in the NuGet Package Manager console:
 
 ```
 Install-Package TH.Hangfire.Oracle
@@ -33,39 +31,44 @@ If you are interested in contributing, please open a pull request! All improveme
 
 ## Usage
 
-Use one the following ways to initialize `OracleStorage`: 
-- Create new instance of `OracleStorage` with connection string constructor parameter and pass it to `Configuration` with `UseStorage` method:
+Set the storage with `UseOracleStorage`, which is in the `Hangfire` namespace:
 ```csharp
-  GlobalConfiguration.Configuration.UseStorage(
-    new OracleStorage(connectionString));
+using Hangfire;
+
+GlobalConfiguration.Configuration.UseOracleStorage(connectionString);
 ```
-- Alternatively one or more options can be passed as a parameter to `OracleStorage`:
+In ASP.NET Core, use it in `AddHangfire`:
 ```csharp
-GlobalConfiguration.Configuration.UseStorage(
-    new OracleStorage(
-        connectionString, 
-        new OracleStorageOptions
-        {
-            TransactionIsolationLevel = IsolationLevel.ReadCommitted,
-            QueuePollInterval = TimeSpan.FromSeconds(15),
-            JobExpirationCheckInterval = TimeSpan.FromHours(1),
-            CountersAggregateInterval = TimeSpan.FromMinutes(5),
-            PrepareSchemaIfNecessary = true,
-            DashboardJobListLimit = 50000,
-            TransactionTimeout = TimeSpan.FromMinutes(1),
-            SchemaName = "HANGFIRE"
-        }));
+builder.Services.AddHangfire(configuration => configuration.UseOracleStorage(connectionString));
+builder.Services.AddHangfireServer();
 ```
-- With version 1.1 you can provide your own connection factory.
+On .NET Framework, it also accepts the name of a connection string from the configuration file.
+
+The options are in the `TH.Hangfire.Oracle` namespace, and all of them are optional:
 ```csharp
-GlobalConfiguration.Configuration.UseStorage(
-    new OracleStorage(
-        () => new OracleConnection(connectionString), 
-        new OracleStorageOptions
-        {
-            SchemaName = "HANGFIRE"
-        }));
+using Hangfire;
+using TH.Hangfire.Oracle;
+
+GlobalConfiguration.Configuration.UseOracleStorage(
+    connectionString,
+    new OracleStorageOptions
+    {
+        TransactionIsolationLevel = IsolationLevel.ReadCommitted,
+        QueuePollInterval = TimeSpan.FromSeconds(15),
+        JobExpirationCheckInterval = TimeSpan.FromHours(1),
+        CountersAggregateInterval = TimeSpan.FromMinutes(5),
+        PrepareSchemaIfNecessary = true,
+        DashboardJobListLimit = 50000,
+        CommandTimeout = TimeSpan.FromMinutes(1),
+        SchemaName = "HANGFIRE"
+    });
 ```
+You can also provide your own connection factory, with or without options:
+```csharp
+GlobalConfiguration.Configuration.UseOracleStorage(() => new OracleConnection(connectionString));
+```
+`UseStorage(new OracleStorage(...))` still works, with the same arguments.
+
 Description of optional parameters:
 - `TransactionIsolationLevel` - transaction isolation level. Default is read committed. Didn't test with other options!
 - `QueuePollInterval` - job queue polling interval. Default is 15 seconds.
@@ -73,8 +76,9 @@ Description of optional parameters:
 - `CountersAggregateInterval` - interval to aggregate counter. Default is 5 minutes.
 - `PrepareSchemaIfNecessary` - if set to `true`, it creates the database tables and upgrades existing ones. Default is `true`.
 - `DashboardJobListLimit` - dashboard job list limit. Default is 50000.
-- `TransactionTimeout` - transaction timeout. Default is 1 minute.
-- `InvisibilityTimeout` - how long a job stays reserved for a worker that stopped renewing it, for example after a crash. Then another worker processes it. Running jobs are renewed five times in this period, so they can take longer than it. Default is 30 minutes.
+- `CommandTimeout` - how long each query can take before it is cancelled, in whole seconds. Default is empty, which does not limit it, so a stuck query holds its worker. The creation and upgrade of the tables are not limited. The cancellation depends on the out-of-band breaks of Oracle Net. If the network between the application and the database loses them (some proxies and port forwarding do), a query can go on past the limit. If the server has `DISABLE_OOB=ON` in `sqlnet.ora`, a query that waits for a lock is not cancelled.
+- `TransactionTimeout` - obsolete. It has never had an effect.
+- `InvisibilityTimeout` - how long a job stays reserved for a worker that stopped renewing it, for example after a crash. Then another worker processes it. Running jobs are renewed five times in this period, so they can take longer than it. Every server on the same schema needs the same value: with different ones, a server can take a job that is still running on another. Default is 30 minutes.
 - `SchemaName` - the schema that holds the Hangfire tables, in any case. Default is empty, which uses the schema of the connection. With a connection string, Hangfire then uses a connection pool of its own, so `Max Pool Size` applies to Hangfire and to the application separately. With your own connection factory, give it a connection string that the application does not use: pooled connections stay in the Hangfire schema.
 
 ### Jobs created inside a `TransactionScope`

@@ -3,6 +3,9 @@
 ###############################################################################
 * text=auto
 
+# Bash does not run scripts with CRLF, which is how Windows runners check files out.
+*.sh text eol=lf
+
 ###############################################################################
 # Set default behavior for command prompt diff.
 #
