@@ -30,6 +30,9 @@ namespace TH.Hangfire.Oracle.Tests
 
         private const int UserIsConnected = 1940;
 
+        // How a deadlock in the dictionary (ORA-04020) is reported when other tests drop their users at the same time.
+        private const int RecursiveSqlError = 604;
+
         private const string LegacyLockTable = @"CREATE TABLE HF_DISTRIBUTED_LOCK (""RESOURCE"" NVARCHAR2 (100), CREATED_AT TIMESTAMP (4))";
 
         private readonly string _user = "HFTEST_" + Guid.NewGuid().ToString("N").Substring(0, 16).ToUpperInvariant();
@@ -117,12 +120,12 @@ namespace TH.Hangfire.Oracle.Tests
                         admin.Execute($"DROP USER {_user} CASCADE");
                         return;
                     }
-                    catch (OracleException ex) when (ex.Number == UserIsConnected)
+                    catch (OracleException ex) when (ex.Number == UserIsConnected || ex.Number == RecursiveSqlError)
                     {
                         if (waiting.Elapsed > TimeSpan.FromSeconds(20))
                         {
                             // Throwing here would replace the exception of a failed test.
-                            Console.WriteLine($"CLEANUP FAILED: user {_user} still has open sessions and was not dropped.");
+                            Console.WriteLine($"CLEANUP FAILED: user {_user} was not dropped: {ex.Message}");
                             return;
                         }
 
