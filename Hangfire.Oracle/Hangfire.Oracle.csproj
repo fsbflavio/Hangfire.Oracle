@@ -13,11 +13,11 @@
 		<Copyright>Copyright 2025</Copyright>
 		<PackageTags>Hangfire Oracle Hangfire.Oracle Hangfire.Oracle.Core</PackageTags>
 		<Version>1.8.25</Version>
-		<AssemblyVersion>1.8.25.3</AssemblyVersion>
+		<AssemblyVersion>1.8.25.4</AssemblyVersion>
 		<AssemblyName>Hangfire.Oracle</AssemblyName>
 		<RootNamespace>Hangfire.Oracle</RootNamespace>
-		<PackageReleaseNotes>Add UseOracleStorage and CommandTimeout. Fix dashboard counters that could be wrong and pile up, and a deadlock when upgrading from 1.8.21.1 or earlier. TransactionTimeout is obsolete.</PackageReleaseNotes>
-		<PackageVersion>1.8.25.3</PackageVersion>
+		<PackageReleaseNotes>Fix the dashboard page of fetched jobs, which failed before Oracle 23, AddRangeToSet with items that already exist, the order of GetRangeFromSet and of enqueued jobs, and the data of a server that is announced again.</PackageReleaseNotes>
+		<PackageVersion>1.8.25.4</PackageVersion>
 	</PropertyGroup>
 	<ItemGroup>
 		<None Remove="Install.sql" />

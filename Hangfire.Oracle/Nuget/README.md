@@ -10,6 +10,12 @@ If you want to help to maintain this repo, feel free to create a Pull request.
 [Repository Url](https://github.com/fsbflavio/Hangfire.Oracle)
 
 Main Changes:  
+Fix the dashboard page of fetched jobs, which failed with ORA-00923 before Oracle 23.
+
+Fix `AddRangeToSet`, which failed when an item was already in the set, and the order of `GetRangeFromSet` and of the enqueued jobs in the dashboard.
+
+Fix the queues and the worker count of a server that is announced again.
+
 Add `UseOracleStorage`, with the same forms as `UseSqlServerStorage`. `UseStorage(new OracleStorage(...))` still works.
 
 Add `CommandTimeout`, to limit how long each query can take. It is empty by default, which does not limit it. `TransactionTimeout`, which never had an effect, is obsolete.
