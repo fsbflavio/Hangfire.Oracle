@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Dapper;
 
@@ -113,6 +116,98 @@ namespace TH.Hangfire.Oracle.Tests
                 connection.Execute("DROP INDEX HF_JOB_STATEID");
 
                 AssertWorks(new OracleStorage(application.ConnectionString));
+            }
+        }
+
+        // What the schema looked like up to version 1.8.25.4.
+        private static void RemoveVersion2(IDbConnection connection)
+        {
+            connection.Execute("DROP TABLE HF_SCHEMA");
+            connection.Execute("DROP INDEX HF_JOB_STATENAME");
+        }
+
+        private static List<string> Describe(IDbConnection connection) => connection.Query<string>(@"
+SELECT 'column ' || TABLE_NAME || '.' || COLUMN_NAME || ' ' || DATA_TYPE || ' ' || DATA_LENGTH || ' ' || DATA_PRECISION || ' ' || NULLABLE FROM USER_TAB_COLUMNS
+UNION ALL
+SELECT 'index ' || I.INDEX_NAME || ' ' || I.UNIQUENESS || ' ' || C.TABLE_NAME || '.' || C.COLUMN_NAME || ' ' || C.COLUMN_POSITION
+  FROM USER_INDEXES I JOIN USER_IND_COLUMNS C ON C.INDEX_NAME = I.INDEX_NAME
+UNION ALL
+SELECT 'version ' || VERSION FROM HF_SCHEMA
+ORDER BY 1").ToList();
+
+        [OracleFact]
+        public void NewAndUpgradedSchemas_AreEqual()
+        {
+            using (var schema = new OracleSchema())
+            using (var connection = schema.Open())
+            {
+                schema.CreateStorage();
+                var created = Describe(connection);
+                Assert.Contains("version 2", created);
+                Assert.Contains("index HF_JOB_STATENAME NONUNIQUE HF_JOB.STATE_NAME 1", created);
+
+                RemoveVersion2(connection);
+                schema.DowngradeLockTable();
+                AssertWorks(schema.CreateStorage());
+
+                Assert.Equal(created, Describe(connection));
+                AssertWorks(schema.CreateStorage());
+                Assert.Equal(created, Describe(connection));
+            }
+        }
+
+        [OracleFact]
+        public void ServersThatStartTogether_UpgradeTheSchemaOnce()
+        {
+            using (var schema = new OracleSchema())
+            using (var connection = schema.Open())
+            {
+                schema.CreateStorage();
+                RemoveVersion2(connection);
+
+                Task.WaitAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => AssertWorks(schema.CreateStorage()))).ToArray());
+
+                Assert.Equal(2, connection.QuerySingle<int>("SELECT VERSION FROM HF_SCHEMA"));
+                Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT (*) FROM USER_INDEXES WHERE INDEX_NAME = 'HF_JOB_STATENAME' AND STATUS = 'VALID'"));
+            }
+        }
+
+        [OracleFact]
+        public void IndexOnTheStateWithAnotherName_IsKept()
+        {
+            using (var schema = new OracleSchema())
+            using (var connection = schema.Open())
+            {
+                schema.CreateStorage();
+                RemoveVersion2(connection);
+                connection.Execute("CREATE INDEX MY_INDEX ON HF_JOB (STATE_NAME)");
+
+                AssertWorks(schema.CreateStorage());
+
+                Assert.Equal(2, connection.QuerySingle<int>("SELECT VERSION FROM HF_SCHEMA"));
+            }
+        }
+
+        [OracleFact]
+        public void UpgradeThatTheUserCannotMake_DoesNotPreventTheStart_NorCreateATableElsewhere()
+        {
+            using (var owner = new OracleSchema())
+            using (var application = new OracleSchema())
+            using (var ownerConnection = owner.Open())
+            using (var connection = application.Open())
+            {
+                owner.CreateStorage();
+                owner.GrantHangfireObjectsTo(application, withSynonyms: true);
+
+                // The owner upgraded, but the synonym for the new table is missing.
+                connection.Execute("DROP SYNONYM HF_SCHEMA");
+                AssertWorks(new OracleStorage(application.ConnectionString));
+                Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT (*) FROM USER_TABLES"));
+
+                // Nobody upgraded yet.
+                RemoveVersion2(ownerConnection);
+                AssertWorks(new OracleStorage(application.ConnectionString));
+                Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT (*) FROM USER_TABLES"));
             }
         }
 
