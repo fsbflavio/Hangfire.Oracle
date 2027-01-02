@@ -8,7 +8,8 @@ The first three numbers are the version of Hangfire that the package is built wi
 - Start jobs created by the same process at once, without waiting for `QueuePollInterval`.
 - Check an empty queue with one query in each `QueuePollInterval` for the whole server, instead of one for each worker. A job created by another process can now wait for the whole interval more often. If that is too long, [lower it](docs/configuration.md#queuepollinterval).
 - Treat a `QueuePollInterval` below 100 milliseconds as 100 milliseconds.
-- Read scheduled and recurring jobs in batches, and use the clock of the database for them and for server heartbeats.
+- Limit the queries that look for new jobs to 30 seconds, unless `CommandTimeout` is set.
+- Read scheduled and recurring jobs in batches, and use the clock of the database for them and for server heartbeats. [Keep the clocks synchronized](docs/configuration.md#clocks). While old and new versions run together, a difference of more than 5 minutes can remove a running server from the list until it registers again.
 - Stop a worker from waiting up to 10 seconds for a job without a state.
 
 ## 1.8.25.4

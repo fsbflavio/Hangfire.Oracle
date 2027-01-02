@@ -44,9 +44,13 @@ A running job is renewed five times in this period, so it can take longer than t
 
 Every server on the same schema needs the same value. With different ones, a server can take a job that is still running on another.
 
+## Clocks
+
+Hangfire compares scheduled and recurring jobs with the clock of the database, as Hangfire.SqlServer does. The delay of a scheduled job is still added to the clock of the application that creates it, so a difference between the two makes the job start that much earlier or later. Keep both synchronized, for example with NTP.
+
 ## CommandTimeout
 
-How long each query can take before it is cancelled, in whole seconds. By default there is no limit, so a stuck query holds its worker. Creating and upgrading the tables is never limited.
+How long each query can take before it is cancelled, in whole seconds. By default there is no limit, so a stuck query holds its worker. The queries that look for new jobs stop after 30 seconds if you do not set a limit. Creating and upgrading the tables is never limited.
 
 Oracle cancels a query with an out-of-band break, so the limit does not always work:
 

@@ -18,6 +18,9 @@ namespace TH.Hangfire.Oracle.JobQueue
 
         private static readonly TimeSpan MinPollInterval = TimeSpan.FromMilliseconds(100);
 
+        // ODP.NET waits forever by default, and a stuck check would keep the other workers waiting for their turn.
+        private static readonly TimeSpan DefaultCheckTimeout = TimeSpan.FromSeconds(30);
+
         private readonly OracleStorage _storage;
         private readonly OracleStorageOptions _options;
         private readonly ConcurrentDictionary<string, QueuePoller> _pollers = new ConcurrentDictionary<string, QueuePoller>();
@@ -39,7 +42,7 @@ namespace TH.Hangfire.Oracle.JobQueue
             return TryFetch(queues) ?? PollerFor(queues).Poll(() => TryFetch(queues), PollInterval, cancellationToken);
         }
 
-        /// <summary>Wakes up the worker that checks the queue, once the job is committed.</summary>
+        /// <summary>Wakes up the worker that checks the queue. Call it once the job is committed.</summary>
         public void NotifyNewJob(string queue)
         {
             foreach (var poller in _pollers.Values) poller.NotifyNewJob(queue);
@@ -59,8 +62,14 @@ namespace TH.Hangfire.Oracle.JobQueue
 
             try
             {
-                var fetchedJob = _storage.UseConnection(connection => TryFetch(connection, queues, token));
-                return fetchedJob == null ? null : new OracleFetchedJob(_storage, fetchedJob, token, _options.InvisibilityTimeout);
+                var fetchedJob = _storage.UseConnection(connection => TryFetch(
+                    _options.CommandTimeout.HasValue ? connection : new CommandTimeoutConnection(connection, DefaultCheckTimeout),
+                    queues,
+                    token));
+
+                return fetchedJob == null
+                    ? null
+                    : new OracleFetchedJob(_storage, fetchedJob, token, _options.InvisibilityTimeout, () => NotifyNewJob(fetchedJob.Queue));
             }
             catch (DbException ex)
             {
