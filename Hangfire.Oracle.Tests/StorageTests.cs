@@ -210,6 +210,8 @@ namespace TH.Hangfire.Oracle.Tests
             Assert.True(storage.HasFeature(JobStorageFeatures.JobQueueProperty));
             Assert.True(storage.HasFeature(JobStorageFeatures.Connection.BatchedGetFirstByLowest));
             Assert.True(storage.HasFeature(JobStorageFeatures.Connection.GetUtcDateTime));
+            Assert.True(storage.HasFeature(JobStorageFeatures.Monitoring.DeletedStateGraphs));
+            Assert.True(storage.HasFeature(JobStorageFeatures.Monitoring.AwaitingJobs));
             Assert.False(storage.HasFeature(JobStorageFeatures.Transaction.AcquireDistributedLock));
             Assert.Throws<ArgumentNullException>(() => storage.HasFeature(null));
         }

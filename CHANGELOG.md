@@ -11,6 +11,11 @@ The first three numbers are the version of Hangfire that the package is built wi
 - Limit the queries that look for new jobs to 30 seconds, unless `CommandTimeout` is set.
 - Read scheduled and recurring jobs in batches, and use the clock of the database for them and for server heartbeats. [Keep the clocks synchronized](docs/configuration.md#clocks). While old and new versions run together, a difference of more than 5 minutes can remove a running server from the list until it registers again.
 - Stop a worker from waiting up to 10 seconds for a job without a state.
+- Add an index on the state of the jobs, and a table with the version of the schema. The first start creates them. [Read this first if you have many jobs](docs/upgrading.md#upgrading-from-18254-or-earlier).
+- Show running jobs as fetched in the dashboard, instead of counting them as queued.
+- Show the type, method and error of a job whose class the dashboard cannot load.
+- Fix the dashboard pages that failed for a job without state data.
+- Show the graph of deleted jobs, the awaiting jobs and the number of retries.
 
 ## 1.8.25.4
 

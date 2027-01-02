@@ -15,5 +15,6 @@ namespace TH.Hangfire.Oracle.Entities
         public string StateName { get; set; }
         public string StateReason { get; set; }
         public string StateData { get; set; }
+        public DateTime? StateChanged { get; set; }
     }
 }

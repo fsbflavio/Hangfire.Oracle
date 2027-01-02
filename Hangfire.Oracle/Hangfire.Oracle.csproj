@@ -23,11 +23,13 @@
 		<None Remove="Install.sql" />
 		<None Remove="InstallIndexes.sql" />
 		<None Remove="UpgradeDistributedLock.sql" />
+		<None Remove="UpgradeToVersion2.sql" />
 	</ItemGroup>
 	<ItemGroup>
 		<EmbeddedResource Include="InstallIndexes.sql" />
 		<EmbeddedResource Include="Install.sql" />
 		<EmbeddedResource Include="UpgradeDistributedLock.sql" />
+		<EmbeddedResource Include="UpgradeToVersion2.sql" />
 	</ItemGroup>
 	<ItemGroup>
 		<InternalsVisibleTo Include="Hangfire.Oracle.Tests" />
