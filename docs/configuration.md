@@ -1,0 +1,63 @@
+# Configuration
+
+## Database permissions
+
+To create the tables on the first start, the user needs `CREATE SESSION`, `CREATE TABLE`, `CREATE SEQUENCE` and a quota on its tablespace:
+
+```sql
+CREATE USER hangfire IDENTIFIED BY "your-password" DEFAULT TABLESPACE users QUOTA UNLIMITED ON users;
+GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE TO hangfire;
+```
+
+The user must already exist. Hangfire.Oracle creates tables, not users.
+
+If the application cannot create tables:
+
+1. Run [Install.sql](../Hangfire.Oracle/Install.sql) and [InstallIndexes.sql](../Hangfire.Oracle/InstallIndexes.sql) as the owner of the schema.
+2. If the application uses another user, grant it `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the `HF_` tables, and `SELECT` on `HF_SEQUENCE` and `HF_JOB_ID_SEQ`.
+3. Set `PrepareSchemaIfNecessary` to `false`, and `SchemaName` to the owner.
+
+## SchemaName
+
+The schema that holds the Hangfire tables, in any case. By default, it is the schema of the connection.
+
+With a connection string, Hangfire then has a connection pool of its own, so `Max Pool Size` applies to Hangfire and to the application separately.
+
+With your own connection factory, give it a connection string that the application does not use. Pooled connections stay in the Hangfire schema.
+
+## InvisibilityTimeout
+
+How long a job stays reserved for a worker that stopped renewing it, for example after a crash. Then another worker runs it.
+
+A running job is renewed five times in this period, so it can take longer than the timeout.
+
+Every server on the same schema needs the same value. With different ones, a server can take a job that is still running on another.
+
+## CommandTimeout
+
+How long each query can take before it is cancelled, in whole seconds. By default there is no limit, so a stuck query holds its worker. Creating and upgrading the tables is never limited.
+
+Oracle cancels a query with an out-of-band break, so the limit does not always work:
+
+- If the network loses these breaks, as some proxies and port forwarding do, a query can go on past the limit.
+- If the server has `DISABLE_OOB=ON` in `sqlnet.ora`, a query that waits for a lock is not cancelled.
+
+## Your own connection factory
+
+```csharp
+configuration.UseOracleStorage(() => new OracleConnection(connectionString));
+```
+
+It also accepts `OracleStorageOptions` as the second argument.
+
+## Number of connections
+
+It depends mostly on the number of workers. To use fewer connections, [lower `WorkerCount`](https://docs.hangfire.io/en/latest/background-processing/configuring-degree-of-parallelism.html):
+
+```csharp
+builder.Services.AddHangfireServer(options => options.WorkerCount = 5);
+```
+
+## Older forms
+
+`UseStorage(new OracleStorage(...))` still works, with the same arguments. `TransactionTimeout` is obsolete and never had an effect.
