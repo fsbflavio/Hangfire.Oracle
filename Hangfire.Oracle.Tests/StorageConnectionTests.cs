@@ -98,6 +98,24 @@ namespace TH.Hangfire.Oracle.Tests
                 Assert.Equal("negative", test.Connection.GetFirstByLowestScoreFromSet("key", -5, 10));
                 Assert.Null(test.Connection.GetFirstByLowestScoreFromSet("key", 4, 10));
                 Assert.Throws<ArgumentException>(() => test.Connection.GetFirstByLowestScoreFromSet("key", 2, 1));
+
+                Assert.Equal(new[] { "first", "second" }, test.Connection.GetFirstByLowestScoreFromSet("key", 0, 10, 2));
+                Assert.Equal(new[] { "first", "second", "third" }, test.Connection.GetFirstByLowestScoreFromSet("key", 0, 10, 1000));
+                Assert.Empty(test.Connection.GetFirstByLowestScoreFromSet("key", 4, 10, 2));
+                Assert.Throws<ArgumentNullException>(() => test.Connection.GetFirstByLowestScoreFromSet(null, 0, 0, 1));
+                Assert.Throws<ArgumentException>(() => test.Connection.GetFirstByLowestScoreFromSet("key", 0, 1, 0));
+            }
+        }
+
+        [OracleFact]
+        public void UtcDateTime_ComesFromTheDatabase()
+        {
+            using (var test = new TestStorage())
+            {
+                var now = test.Connection.GetUtcDateTime();
+
+                Assert.Equal(DateTimeKind.Utc, now.Kind);
+                TestStorage.AssertClose(DateTime.UtcNow, now);
             }
         }
 
