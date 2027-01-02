@@ -4,7 +4,7 @@ using System.Data;
 using System.Linq;
 using System.Threading;
 
-using Dapper;
+using TH.Hangfire.Oracle.Sql;
 
 using Hangfire.Common;
 using Hangfire.Logging;
@@ -56,42 +56,23 @@ namespace TH.Hangfire.Oracle
             {
                 var jobId = connection.GetNextJobId();
 
-                var oracleDynamicParameters = new DynamicParameters();
-                oracleDynamicParameters.AddDynamicParams(new
-                {
-                    ID = jobId,
-                    CREATED_AT = createdAt,
-                    EXPIRE_AT = createdAt.Add(expireIn)
-                });
-                oracleDynamicParameters.Add("INVOCATION_DATA", new NClobParameter(SerializationHelper.Serialize(invocationData, SerializationOption.User)));
-                oracleDynamicParameters.Add("ARGUMENTS", new NClobParameter(arguments.Arguments));
-
                 connection.Execute(
                     @" 
  INSERT INTO HF_JOB (ID, INVOCATION_DATA, ARGUMENTS, CREATED_AT, EXPIRE_AT) 
       VALUES (:ID, :INVOCATION_DATA, :ARGUMENTS, :CREATED_AT, :EXPIRE_AT)
 ",
-                    oracleDynamicParameters);
-
-                if (parameters.Count > 0)
-                {
-                    var parameterArray = new object[parameters.Count];
-                    var parameterIndex = 0;
-                    foreach (var parameter in parameters)
+                    new
                     {
-                        var dynamicParameters = new DynamicParameters();
-                        dynamicParameters.AddDynamicParams(new
-                        {
-                            JOB_ID = jobId,
-                            NAME = parameter.Key
-                        });
-                        dynamicParameters.Add("VALUE", new NClobParameter(parameter.Value));
+                        ID = jobId,
+                        INVOCATION_DATA = new NClobParameter(SerializationHelper.Serialize(invocationData, SerializationOption.User)),
+                        ARGUMENTS = new NClobParameter(arguments.Arguments),
+                        CREATED_AT = createdAt,
+                        EXPIRE_AT = createdAt.Add(expireIn)
+                    });
 
-                        parameterArray[parameterIndex++] = dynamicParameters;
-                    }
-
-                    connection.Execute(@"INSERT INTO HF_JOB_PARAMETER (ID, NAME, VALUE, JOB_ID) VALUES (HF_SEQUENCE.NEXTVAL, :NAME, :VALUE, :JOB_ID)", parameterArray);
-                }
+                connection.ExecuteForEach(
+                    "INSERT INTO HF_JOB_PARAMETER (ID, NAME, VALUE, JOB_ID) VALUES (HF_SEQUENCE.NEXTVAL, :NAME, :VALUE, :JOB_ID)",
+                    parameters.Select(x => new { JOB_ID = jobId, NAME = x.Key, VALUE = new NClobParameter(x.Value) }));
 
                 return jobId.ToString();
             });
@@ -133,9 +114,6 @@ namespace TH.Hangfire.Oracle
 
             _storage.UseConnection(connection =>
             {
-                var oracleDynamicParameters = new DynamicParameters();
-                oracleDynamicParameters.AddDynamicParams(new { JOB_ID = id, NAME = name });
-                oracleDynamicParameters.Add("VALUE", new NClobParameter(value));
                 connection.Execute(
                     @" 
  MERGE INTO HF_JOB_PARAMETER JP
@@ -147,7 +125,7 @@ namespace TH.Hangfire.Oracle
       INSERT (ID, JOB_ID, NAME, VALUE)
       VALUES (HF_SEQUENCE.NEXTVAL, :JOB_ID, :NAME, :VALUE)
 ",
-                    oracleDynamicParameters);
+                    new { JOB_ID = id, NAME = name, VALUE = new NClobParameter(value) });
             });
         }
 
@@ -361,7 +339,7 @@ namespace TH.Hangfire.Oracle
 
             return
                 _storage.UseConnection(connection =>
-                    connection.QueryFirst<int>(
+                    connection.QuerySingle<int>(
                         "SELECT COUNT(KEY) " +
                         "  FROM HF_SET" +
                         " WHERE KEY = :KEY",
@@ -600,10 +578,6 @@ SELECT VALUE as Value
             {
                 foreach (var keyValuePair in keyValuePairs)
                 {
-                    var oracleDynamicParameters = new DynamicParameters();
-                    oracleDynamicParameters.AddDynamicParams(new { KEY = key, FIELD = keyValuePair.Key });
-                    oracleDynamicParameters.Add("VALUE", new NClobParameter(keyValuePair.Value));
-
                     connection.Execute(
                         @"
  MERGE INTO HF_HASH H
@@ -615,7 +589,7 @@ SELECT VALUE as Value
      INSERT (ID, KEY, FIELD, VALUE)
      VALUES (HF_SEQUENCE.NEXTVAL, :KEY, :FIELD, :VALUE)
 ",
-                        oracleDynamicParameters);
+                        new { KEY = key, FIELD = keyValuePair.Key, VALUE = new NClobParameter(keyValuePair.Value) });
                 }
             });
         }

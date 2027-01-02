@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-using Dapper;
+using TH.Hangfire.Oracle.Sql;
 
 namespace TH.Hangfire.Oracle.JobQueue
 {
@@ -27,7 +27,7 @@ namespace TH.Hangfire.Oracle.JobQueue
                 {
                     var result = _storage.UseConnection(connection =>
                     {
-                        return connection.Query("SELECT DISTINCT(QUEUE) as QUEUE FROM HF_JOB_QUEUE").Select(x => (string)x.QUEUE).ToList();
+                        return connection.Query<string>("SELECT DISTINCT(QUEUE) as QUEUE FROM HF_JOB_QUEUE");
                     });
 
                     _queuesCache = result;

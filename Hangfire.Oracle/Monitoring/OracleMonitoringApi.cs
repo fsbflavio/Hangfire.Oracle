@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Linq;
 
-using Dapper;
+using TH.Hangfire.Oracle.Sql;
 
 using Hangfire.Annotations;
 using Hangfire.Common;
@@ -331,15 +331,13 @@ namespace TH.Hangfire.Oracle.Monitoring
 
         private long GetNumberOfJobsByStateName(IDbConnection connection, string stateName)
         {
-            var sqlQuery = _jobListLimit.HasValue
-                ? "SELECT COUNT(ID) FROM (SELECT ID FROM HF_JOB WHERE STATE_NAME = :STATE_NAME AND ROWNUM <= :LIMIT)"
-                : "SELECT COUNT(ID) FROM HF_JOB WHERE STATE_NAME = :STATE_NAME";
-
-            var count = connection.QuerySingle<int>(
-                 sqlQuery,
-                 new { STATE_NAME = stateName, LIMIT = _jobListLimit });
-
-            return count;
+            return _jobListLimit.HasValue
+                ? connection.QuerySingle<int>(
+                    "SELECT COUNT(ID) FROM (SELECT ID FROM HF_JOB WHERE STATE_NAME = :STATE_NAME AND ROWNUM <= :LIMIT)",
+                    new { STATE_NAME = stateName, LIMIT = _jobListLimit })
+                : connection.QuerySingle<int>(
+                    "SELECT COUNT(ID) FROM HF_JOB WHERE STATE_NAME = :STATE_NAME",
+                    new { STATE_NAME = stateName });
         }
         private IPersistentJobQueueMonitoringApi GetQueueApi(string queueName)
         {
@@ -435,9 +433,9 @@ SELECT Id
 
         private static Dictionary<DateTime, long> GetTimelineStats(IDbConnection connection, IDictionary<string, DateTime> keyMaps)
         {
-            var valuesMap = connection.Query("SELECT KEY AS Key, VALUE AS Count FROM HF_AGGREGATED_COUNTER WHERE KEY in :KEYS",
+            var valuesMap = connection.Query<AggregatedCounter>("SELECT KEY, VALUE FROM HF_AGGREGATED_COUNTER WHERE KEY in :KEYS",
                 new { KEYS = keyMaps.Keys })
-                .ToDictionary(x => (string)x.KEY, x => (long)x.COUNT);
+                .ToDictionary(x => x.Key, x => x.Value);
 
             foreach (var key in keyMaps.Keys)
             {
@@ -493,7 +491,6 @@ SELECT Id
 
             var ids = jobIds.ToArray();
 
-            // For an empty list, Dapper writes a SELECT without FROM, which Oracle accepts only from version 23.
             if (ids.Length == 0)
             {
                 return new JobList<FetchedJobDto>(new List<KeyValuePair<string, FetchedJobDto>>(0));

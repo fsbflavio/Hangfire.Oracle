@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Linq;
 
-using Dapper;
+using TH.Hangfire.Oracle.Sql;
 
 using Hangfire.Common;
 using Hangfire.Logging;
@@ -58,17 +58,16 @@ namespace TH.Hangfire.Oracle
 
             var stateId = _storage.UseConnection(connection => connection.GetNextId());
 
-            var oracleDynamicParameters = new DynamicParameters();
-            oracleDynamicParameters.AddDynamicParams(new
+            var parameters = new
             {
                 STATE_ID = stateId,
                 JOB_ID = jobId,
                 NAME = state.Name,
                 REASON = FitReasonToColumn(state.Reason),
                 CREATED_AT = DateTime.UtcNow,
+                DATA = new NClobParameter(SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User)),
                 ID = jobId
-            });
-            oracleDynamicParameters.Add("DATA", new NClobParameter(SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User)));
+            };
 
             QueueCommand(x => x.Execute(
                 @"
@@ -79,7 +78,7 @@ BEGIN
       UPDATE HF_JOB SET STATE_ID = :STATE_ID, STATE_NAME = :NAME WHERE ID = :ID;
 END;
 ",
-                oracleDynamicParameters));
+                parameters));
         }
 
         public override void AddJobState(string jobId, IState state)
@@ -88,19 +87,18 @@ END;
 
             AcquireStateLock();
 
-            var oracleDynamicParameters = new DynamicParameters();
-            oracleDynamicParameters.AddDynamicParams(new
+            var parameters = new
             {
                 JOB_ID = jobId,
                 NAME = state.Name,
                 REASON = FitReasonToColumn(state.Reason),
-                CREATED_AT = DateTime.UtcNow
-            });
-            oracleDynamicParameters.Add("DATA", new NClobParameter(SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User)));
+                CREATED_AT = DateTime.UtcNow,
+                DATA = new NClobParameter(SerializationHelper.Serialize(state.SerializeData(), SerializationOption.User))
+            };
 
             QueueCommand(x => x.Execute(
                 " INSERT INTO HF_JOB_STATE (ID, JOB_ID, NAME, REASON, CREATED_AT, DATA) " +
-                "      VALUES (HF_SEQUENCE.NEXTVAL, :JOB_ID, :NAME, :REASON, :CREATED_AT, :DATA)", oracleDynamicParameters));
+                "      VALUES (HF_SEQUENCE.NEXTVAL, :JOB_ID, :NAME, :REASON, :CREATED_AT, :DATA)", parameters));
         }
 
         public override void AddToQueue(string queue, string jobId)
@@ -193,7 +191,7 @@ END;
 
             AcquireSetLock();
             QueueCommand(x =>
-                x.Execute(
+                x.ExecuteForEach(
                     @"
  MERGE INTO HF_SET H
       USING (SELECT 1 FROM DUAL) SRC
@@ -233,11 +231,9 @@ END;
 
             AcquireListLock();
 
-            var oracleDynamicParameters = new DynamicParameters();
-            oracleDynamicParameters.Add("KEY", key);
-            oracleDynamicParameters.Add("VALUE", new NClobParameter(value));
-
-            QueueCommand(x => x.Execute("INSERT INTO HF_LIST (ID, KEY, VALUE) VALUES (HF_SEQUENCE.NEXTVAL, :KEY, :VALUE)", oracleDynamicParameters));
+            QueueCommand(x => x.Execute(
+                "INSERT INTO HF_LIST (ID, KEY, VALUE) VALUES (HF_SEQUENCE.NEXTVAL, :KEY, :VALUE)",
+                new { KEY = key, VALUE = new NClobParameter(value) }));
         }
         
         public override void ExpireList(string key, TimeSpan expireIn)
@@ -343,7 +339,7 @@ DELETE FROM HF_LIST
 
             AcquireHashLock();
             QueueCommand(x =>
-                x.Execute(
+                x.ExecuteForEach(
                     @"
  MERGE INTO HF_HASH H
       USING (SELECT 1 FROM DUAL) SRC

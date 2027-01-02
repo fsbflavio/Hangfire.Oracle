@@ -2,7 +2,7 @@
 using System.Data;
 using System.Threading;
 
-using Dapper;
+using TH.Hangfire.Oracle.Sql;
 
 using Hangfire.Logging;
 using Hangfire.Server;
@@ -58,13 +58,11 @@ namespace TH.Hangfire.Oracle
 
         private static int AggregateOnePass(IDbConnection connection)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("COUNT", NumberOfRecordsInSinglePass);
-            parameters.Add("REMOVED", dbType: DbType.Int32, direction: ParameterDirection.Output);
+            var removed = new OutputParameter();
 
-            connection.Execute(AggregateQuery, parameters);
+            connection.Execute(AggregateQuery, new { COUNT = NumberOfRecordsInSinglePass, REMOVED = removed });
 
-            return parameters.Get<int>("REMOVED");
+            return removed.Value;
         }
 
         public override string ToString()

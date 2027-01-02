@@ -1,6 +1,6 @@
 ﻿using System.Data;
 
-using Dapper;
+using TH.Hangfire.Oracle.Sql;
 
 namespace TH.Hangfire.Oracle.Entities
 {

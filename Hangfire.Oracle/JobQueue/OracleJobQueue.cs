@@ -3,7 +3,7 @@ using System.Data;
 using System.Data.Common;
 using System.Threading;
 
-using Dapper;
+using TH.Hangfire.Oracle.Sql;
 
 using Hangfire.Logging;
 using Hangfire.Storage;
