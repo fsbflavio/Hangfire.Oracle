@@ -1,125 +1,127 @@
-# Hangfire.Oracle - Oracle Storage for Hangfire Background Jobs
-This repository contains an Oracle implementation of Hangfire for running fire-and-forget, delayed and recurring background jobs in .NET.
+# Hangfire.Oracle
 
-It **supports both .NET Core and .NET Framework** applications.
+Run background jobs in .NET with [Hangfire](https://www.hangfire.io/), stored in your Oracle database.
 
-Hangfire.Oracle was originally forked from [Hangfire.Oracle.Core](https://github.com/akoylu/Hangfire.Oracle.Core), which is no longer maintained. This project aims to provide an up-to-date Oracle storage option for Hangfire with support for recent .NET versions.
+[![NuGet](https://img.shields.io/nuget/v/TH.Hangfire.Oracle.svg)](https://www.nuget.org/packages/TH.Hangfire.Oracle)
+[![Downloads](https://img.shields.io/nuget/dt/TH.Hangfire.Oracle.svg)](https://www.nuget.org/packages/TH.Hangfire.Oracle)
+[![CI](https://github.com/fsbflavio/Hangfire.Oracle/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fsbflavio/Hangfire.Oracle/actions/workflows/ci.yml)
 
-Changes include:
-- Removed Dapper.Oracle dependency
-- Upgraded packages
-- Added support for .NET 8.0
-- General maintenance and improvements
+- **Easy to start:** you create a database user, and the tables are created on the first start.
+- **Safe with several servers:** a crashed server loses its jobs and locks to the others, and a long job is not run twice.
+- **Tested on real Oracle databases:** every change runs on Oracle 21 and 23.
 
-Hangfire.Oracle keeps parity with the main Hangfire project as much as possible.
+| | Supported |
+|---|---|
+| .NET | .NET 8 or later, .NET Framework 4.8 |
+| Oracle Database | 19c or later |
+| Hangfire | 1.8.25 or later in 1.8 |
 
-[![Latest version](https://img.shields.io/nuget/v/Th.Hangfire.Oracle.svg)](https://www.nuget.org/packages/TH.Hangfire.Oracle)
+## Get started
 
-Oracle storage implementation of [Hangfire](http://hangfire.io/) - fire-and-forget, delayed and recurring tasks runner for .NET. Scalable and reliable background job runner. Supports multiple servers, CPU and I/O intensive, long-running and short-running jobs.
-
-## Installation
-The package works with Oracle Database 19c or later, which are the versions that the [Oracle driver supports](https://docs.oracle.com/en/database/oracle/oracle-database/26/odpnt/InstallSystemRequirements.html). Every change is tested on Oracle 23 (Free) with .NET Framework 4.8, .NET 8 and .NET 10, and on Oracle 21 (XE) with .NET 8. Oracle 19c itself is not tested, because there is no free image of it.
-
-Run the following command in the NuGet Package Manager console:
+**1. Install the packages**
 
 ```
-Install-Package TH.Hangfire.Oracle
+dotnet add package TH.Hangfire.Oracle
+dotnet add package Hangfire.AspNetCore
 ```
 
-## Contributing
-If you are interested in contributing, please open a pull request! All improvements are appreciated.
+**2. Create a database user**
 
-## Usage
+```sql
+CREATE USER hangfire IDENTIFIED BY "your-password" DEFAULT TABLESPACE users QUOTA UNLIMITED ON users;
+GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE TO hangfire;
+```
 
-Set the storage with `UseOracleStorage`, which is in the `Hangfire` namespace:
+You can also use an existing user with these permissions.
+
+**3. Set up Hangfire in `Program.cs`**
+
+```csharp
+using Hangfire;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddHangfire(configuration => configuration.UseOracleStorage(
+    "User Id=hangfire;Password=your-password;Data Source=localhost:1521/FREEPDB1"));
+builder.Services.AddHangfireServer();
+
+var app = builder.Build();
+
+app.UseHangfireDashboard();
+app.MapGet("/", (IBackgroundJobClient jobs) => jobs.Enqueue(() => Console.WriteLine("Hello from Hangfire!")));
+
+app.Run();
+```
+
+Open `/` to create a job, and `/hangfire` to see it in the [dashboard](https://docs.hangfire.io/en/latest/configuration/using-dashboard.html). By default, the dashboard opens only on the same computer.
+
+![Hangfire dashboard](https://www.hangfire.io/img/ui/dashboard-sm.png)
+
+Delayed jobs, recurring jobs, continuations and retries work as in the [Hangfire documentation](https://docs.hangfire.io/en/latest/).
+
+<details>
+<summary>Without ASP.NET Core, or on .NET Framework</summary>
+
 ```csharp
 using Hangfire;
 
 GlobalConfiguration.Configuration.UseOracleStorage(connectionString);
-```
-In ASP.NET Core, use it in `AddHangfire`:
-```csharp
-builder.Services.AddHangfire(configuration => configuration.UseOracleStorage(connectionString));
-builder.Services.AddHangfireServer();
-```
-On .NET Framework, it also accepts the name of a connection string from the configuration file.
 
-The options are in the `TH.Hangfire.Oracle` namespace, and all of them are optional:
+using (new BackgroundJobServer())
+{
+    BackgroundJob.Enqueue(() => Console.WriteLine("Hello from Hangfire!"));
+    Console.ReadLine();
+}
+```
+
+On .NET Framework, `UseOracleStorage` also accepts the name of a connection string from the configuration file.
+
+</details>
+
+## Options
+
+All of them are optional:
+
 ```csharp
-using Hangfire;
 using TH.Hangfire.Oracle;
 
-GlobalConfiguration.Configuration.UseOracleStorage(
-    connectionString,
-    new OracleStorageOptions
-    {
-        TransactionIsolationLevel = IsolationLevel.ReadCommitted,
-        QueuePollInterval = TimeSpan.FromSeconds(15),
-        JobExpirationCheckInterval = TimeSpan.FromHours(1),
-        CountersAggregateInterval = TimeSpan.FromMinutes(5),
-        PrepareSchemaIfNecessary = true,
-        DashboardJobListLimit = 50000,
-        CommandTimeout = TimeSpan.FromMinutes(1),
-        SchemaName = "HANGFIRE"
-    });
+configuration.UseOracleStorage(connectionString, new OracleStorageOptions
+{
+    QueuePollInterval = TimeSpan.FromSeconds(5),
+    SchemaName = "HANGFIRE"
+});
 ```
-You can also provide your own connection factory, with or without options:
-```csharp
-GlobalConfiguration.Configuration.UseOracleStorage(() => new OracleConnection(connectionString));
-```
-`UseStorage(new OracleStorage(...))` still works, with the same arguments.
 
-Description of optional parameters:
-- `TransactionIsolationLevel` - transaction isolation level. Default is read committed. Didn't test with other options!
-- `QueuePollInterval` - job queue polling interval. Default is 15 seconds.
-- `JobExpirationCheckInterval` - job expiration check interval (manages expired records). Default is 1 hour.
-- `CountersAggregateInterval` - interval to aggregate counter. Default is 5 minutes.
-- `PrepareSchemaIfNecessary` - if set to `true`, it creates the database tables and upgrades existing ones. Default is `true`.
-- `DashboardJobListLimit` - dashboard job list limit. Default is 50000.
-- `CommandTimeout` - how long each query can take before it is cancelled, in whole seconds. Default is empty, which does not limit it, so a stuck query holds its worker. The creation and upgrade of the tables are not limited. The cancellation depends on the out-of-band breaks of Oracle Net. If the network between the application and the database loses them (some proxies and port forwarding do), a query can go on past the limit. If the server has `DISABLE_OOB=ON` in `sqlnet.ora`, a query that waits for a lock is not cancelled.
-- `TransactionTimeout` - obsolete. It has never had an effect.
-- `InvisibilityTimeout` - how long a job stays reserved for a worker that stopped renewing it, for example after a crash. Then another worker processes it. Running jobs are renewed five times in this period, so they can take longer than it. Every server on the same schema needs the same value: with different ones, a server can take a job that is still running on another. Default is 30 minutes.
-- `SchemaName` - the schema that holds the Hangfire tables, in any case. Default is empty, which uses the schema of the connection. With a connection string, Hangfire then uses a connection pool of its own, so `Max Pool Size` applies to Hangfire and to the application separately. With your own connection factory, give it a connection string that the application does not use: pooled connections stay in the Hangfire schema.
+| Option | Default | What it does |
+|---|---|---|
+| `QueuePollInterval` | 15 seconds | How often each worker looks for new jobs |
+| `InvisibilityTimeout` | 30 minutes | How long until the job of a crashed worker runs again. [Use the same value on every server](docs/configuration.md#invisibilitytimeout) |
+| `SchemaName` | The connection's schema | [The schema that holds the tables](docs/configuration.md#schemaname) |
+| `PrepareSchemaIfNecessary` | `true` | Creates and upgrades the tables on start |
+| `CommandTimeout` | No limit | [How long each query can take](docs/configuration.md#commandtimeout) |
+| `DashboardJobListLimit` | 50,000 | The highest number of jobs that the dashboard counts for each state |
+| `JobExpirationCheckInterval` | 1 hour | How often expired jobs are removed |
+| `CountersAggregateInterval` | 5 minutes | How often the dashboard counters are added up |
+| `TransactionIsolationLevel` | `ReadCommitted` | The isolation level of the write transactions. Only the default is tested |
+
+More in [Configuration](docs/configuration.md): permissions, your own connection factory and the number of connections.
+
+## Good to know
 
 ### Jobs created inside a `TransactionScope`
 
-The job is created outside the caller's transaction. It stays even if the caller rolls back, and it can start before the caller commits. Create the job after the transaction is committed if this matters. This is different from Hangfire.SqlServer on .NET Framework, which joins the caller's transaction by default.
-
-### Distributed locks
-
-A lock is a row in `HF_DISTRIBUTED_LOCK` with its owner and an expiration time, both based on the database clock. The owner renews it every 30 seconds while it is held. If the owner crashes, another server can take the lock over after 2 minutes. A server that cannot reach the database for longer than that can lose a lock it still holds; this is written to the log as an error.
+The job is created outside your transaction, so it stays even if you roll back. [Details](docs/how-it-works.md#jobs-created-inside-a-transactionscope)
 
 ### Upgrading from 1.8.21.1 or earlier
 
-The first start of the new version upgrades `HF_DISTRIBUTED_LOCK`: it removes duplicate rows, makes `RESOURCE` unique and adds `OWNER_ID` and `EXPIRE_AT`. The database user needs to be able to alter the table. If it is not, or if `PrepareSchemaIfNecessary` is `false`, run [UpgradeDistributedLock.sql](Hangfire.Oracle/UpgradeDistributedLock.sql) as the owner of the table before starting the new version.
+The first start changes the lock table. [Read this before you update](docs/upgrading.md).
 
-Old and new versions can use the upgraded table at the same time, with these limits until every application is updated:
-- The old version does not renew its locks, so they expire 5 minutes after they are taken. If an old server holds a lock for longer, a new one can take it over, and the old one then deletes the new owner's row when it finishes.
-- When the old version finds a lock older than its own timeout, it now gets `ORA-00001` instead of taking the lock.
-- Only the new version clears a lock left behind by a crashed server. If you go back to running only the old version, delete the leftover rows from `HF_DISTRIBUTED_LOCK` while no server is running.
+## More
 
-### How to limit number of open connections
+- [Changes in each version](CHANGELOG.md)
+- [How it works](docs/how-it-works.md): locks, jobs and transactions
+- [Build and test](docs/contributing.md)
 
-Number of opened connections depends on Hangfire worker count. You can limit worker count by setting `WorkerCount` property value in `BackgroundJobServerOptions`:
-```csharp
-app.UseHangfireServer(
-   new BackgroundJobServerOptions
-   {
-      WorkerCount = 1
-   });
-```
+Issues and pull requests are welcome.
 
-More info: http://hangfire.io/features.html#concurrency-level-control
-
-## Dashboard
-Hangfire provides a dashboard
-![Dashboard](https://camo.githubusercontent.com/f263ab4060a09e4375cc4197fb5bfe2afcacfc20/687474703a2f2f68616e67666972652e696f2f696d672f75692f64617368626f6172642d736d2e706e67)  
-More info: [Hangfire Overview](http://hangfire.io/overview.html#integrated-monitoring-ui)
-
-## Build
-Please use Visual Studio or any other tool of your choice to build the solution.
-
-`dotnet test` runs the tests. The ones that need Oracle are skipped unless `HANGFIRE_ORACLE_TEST_CONNECTION` has the connection string of a user that can create users. Each of those tests creates its own user and drops it at the end. Use a disposable database.
-
-## Known Issues
-If the DB User/Schema does not exist, Install.sql is not deployed. As a workaround for this issue, you can create the User/Schema in the database and give CRUD grants to it. When Hangfire runs for the first time, it will create the tables for the User/Schema specified in the connection string.
+Forked from [Hangfire.Oracle.Core](https://github.com/akoylu/Hangfire.Oracle.Core), which is no longer maintained. Licensed under [GPL-2.0](License.md).

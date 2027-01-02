@@ -42,7 +42,8 @@ namespace TH.Hangfire.Oracle.Tests
             using (var admin = new OracleConnection(AdminConnectionString))
             {
                 admin.Execute($"CREATE USER {_user} IDENTIFIED BY \"{_user}\" QUOTA UNLIMITED ON USERS DEFAULT TABLESPACE USERS");
-                admin.Execute($"GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE SYNONYM TO {_user}");
+                // Only what the README tells people to grant.
+                admin.Execute($"GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE TO {_user}");
             }
 
             ConnectionString = new OracleConnectionStringBuilder(AdminConnectionString)
@@ -74,6 +75,14 @@ namespace TH.Hangfire.Oracle.Tests
 
         public void GrantHangfireObjectsTo(OracleSchema other, bool withSynonyms = false)
         {
+            if (withSynonyms)
+            {
+                using (var admin = new OracleConnection(AdminConnectionString))
+                {
+                    admin.Execute($"GRANT CREATE SYNONYM TO {other.User}");
+                }
+            }
+
             using (var connection = Open())
             using (var otherConnection = other.Open())
             {
