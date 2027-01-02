@@ -2,6 +2,10 @@
 
 The first three numbers are the version of Hangfire that the package is built with.
 
+## Unreleased
+
+- Remove the dependency on Dapper, and on .NET Framework also `Microsoft.CSharp`. An application that uses Dapper without its own reference to it now needs one.
+
 ## 1.8.25.4
 
 - Fix the dashboard page of fetched jobs, which failed with ORA-00923 before Oracle 23.

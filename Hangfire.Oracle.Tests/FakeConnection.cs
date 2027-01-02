@@ -39,11 +39,12 @@ namespace TH.Hangfire.Oracle.Tests
         }
     }
 
-    internal class FakeCommand : DbCommand
+    // Public because Dapper generates code that sets BindByName, and .NET Framework
+    // refuses that code access to an internal class.
+    public class FakeCommand : DbCommand
     {
         private readonly Func<FakeCommand, int> _execute;
         private readonly FakeParameters _parameters = new FakeParameters();
-        private Dictionary<string, object> _executedWith;
 
         public FakeCommand(Func<FakeCommand, int> execute)
         {
@@ -52,7 +53,10 @@ namespace TH.Hangfire.Oracle.Tests
 
         public string Verb => CommandText.Trim().Split(' ')[0];
         public bool IsRenewal => Verb == "UPDATE" && !CommandText.Contains("CREATED_AT");
-        public object ParameterValue(string name) => _executedWith[name];
+        public object ParameterValue(string name) => _parameters[name].Value;
+
+        // OracleCommand has it, and so do the wrappers around it.
+        public bool BindByName { get; set; }
 
         public override string CommandText { get; set; } = "";
         public override int CommandTimeout { get; set; }
@@ -63,12 +67,7 @@ namespace TH.Hangfire.Oracle.Tests
         protected override DbParameterCollection DbParameterCollection => _parameters;
         protected override DbTransaction DbTransaction { get; set; }
 
-        public override int ExecuteNonQuery()
-        {
-            // Dapper clears the parameters as soon as the command returns.
-            _executedWith = _parameters.Items.ToDictionary(p => p.ParameterName, p => p.Value);
-            return _execute(this);
-        }
+        public override int ExecuteNonQuery() => _execute(this);
 
         public override object ExecuteScalar() => throw new NotSupportedException();
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => throw new NotSupportedException();

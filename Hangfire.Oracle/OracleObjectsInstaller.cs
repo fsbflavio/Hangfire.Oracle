@@ -6,7 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 
-using Dapper;
+using TH.Hangfire.Oracle.Sql;
 
 using Hangfire.Logging;
 
@@ -198,23 +198,29 @@ namespace TH.Hangfire.Oracle
                         parameters) > 0;
                 }
 
-                var target = connection.QueryFirstOrDefault(
+                var target = connection.Query<SynonymTarget>(
                     @"
-SELECT TABLE_OWNER, TABLE_NAME
+SELECT TABLE_OWNER AS Owner, TABLE_NAME AS Name
   FROM ALL_SYNONYMS
  WHERE OWNER IN (:OWNER, 'PUBLIC') AND SYNONYM_NAME = :NAME
 ORDER BY DECODE (OWNER, 'PUBLIC', 1, 0)
 ",
-                    parameters);
+                    parameters).FirstOrDefault();
 
                 if (target == null) break;
 
-                owner = target.TABLE_OWNER;
-                table = target.TABLE_NAME;
+                owner = target.Owner;
+                table = target.Name;
             }
 
             // A view or a remote table: its indexes are not for this package to create.
             return true;
+        }
+
+        private class SynonymTarget
+        {
+            public string Owner { get; set; }
+            public string Name { get; set; }
         }
 
         private static List<string> GetStatements(string resourceName)

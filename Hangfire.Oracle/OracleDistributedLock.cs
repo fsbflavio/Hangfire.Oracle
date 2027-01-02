@@ -7,7 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Transactions;
 
-using Dapper;
+using TH.Hangfire.Oracle.Sql;
 
 using Hangfire.Logging;
 

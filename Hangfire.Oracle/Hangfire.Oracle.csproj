@@ -44,13 +44,11 @@
 
 	<ItemGroup Condition=" '$(TargetFramework)' == 'net48' ">
 		<PackageReference Include="Oracle.ManagedDataAccess" Version="23.26.400" />
-		<PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
 		<Reference Include="System.Configuration" />
 		<Reference Include="System.Transactions" />
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Dapper" Version="2.1.100" />
 		<PackageReference Include="Hangfire.Core" Version="1.8.25" />
 		<!-- Not used directly: Hangfire.Core and the Oracle drivers ask for versions with security advisories. -->
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />

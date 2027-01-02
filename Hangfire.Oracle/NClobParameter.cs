@@ -2,14 +2,12 @@ using System;
 using System.Data;
 using System.Linq;
 
-using Dapper;
-
 using Oracle.ManagedDataAccess.Client;
 
 namespace TH.Hangfire.Oracle
 {
     /// <summary>A value for an NCLOB column.</summary>
-    internal class NClobParameter : SqlMapper.ICustomQueryParameter
+    internal class NClobParameter
     {
         // The limit of VARCHAR2 in SQL, unless the database has MAX_STRING_SIZE=EXTENDED.
         private const int MaxVarchar2Length = 4000;

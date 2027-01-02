@@ -7,7 +7,7 @@ using System.Data;
 using System.Linq;
 using System.Text;
 
-using Dapper;
+using TH.Hangfire.Oracle.Sql;
 
 using Hangfire.Annotations;
 using Hangfire.Logging;
