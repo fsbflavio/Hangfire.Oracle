@@ -1,8 +1,10 @@
 using System;
+using System.Data;
 using System.Linq;
 
 using Oracle.ManagedDataAccess.Client;
 
+using TH.Hangfire.Oracle.Entities;
 using TH.Hangfire.Oracle.Sql;
 
 using Xunit;
@@ -75,6 +77,45 @@ namespace TH.Hangfire.Oracle.Tests
                 Assert.Throws<InvalidOperationException>(() => connection.QuerySingle<string>("SELECT 'a' FROM DUAL WHERE 1 = 0"));
                 Assert.Throws<InvalidOperationException>(() => connection.QuerySingleOrDefault<int>("SELECT LEVEL FROM DUAL CONNECT BY LEVEL <= 2"));
             }
+        }
+
+        [OracleFact]
+        public void PublicMethods_AcceptAConnectionThatIsNotOpen()
+        {
+            using (var schema = new OracleSchema())
+            using (var connection = new OracleConnection(schema.ConnectionString))
+            {
+                OracleObjectsInstaller.Install(connection, null);
+
+                Assert.True(connection.GetNextJobId() > 0);
+                Assert.True(connection.GetNextId() > 0);
+                Assert.Equal(ConnectionState.Closed, connection.State);
+            }
+        }
+
+        [Theory]
+        [InlineData(ConnectionState.Closed)]
+        [InlineData(ConnectionState.Open)]
+        public void Connection_IsOpenForTheCommand_AndThenAsItWas(ConnectionState state)
+        {
+            var fail = false;
+            var during = ConnectionState.Broken;
+            FakeConnection connection = null;
+            connection = new FakeConnection(command =>
+            {
+                during = connection.State;
+                return fail ? throw new InvalidOperationException() : 1;
+            });
+            if (state == ConnectionState.Open) connection.Open();
+
+            connection.Execute("UPDATE T");
+
+            Assert.Equal(ConnectionState.Open, during);
+            Assert.Equal(state, connection.State);
+
+            fail = true;
+            Assert.Throws<InvalidOperationException>(() => connection.Execute("UPDATE T"));
+            Assert.Equal(state, connection.State);
         }
 
         [Fact]

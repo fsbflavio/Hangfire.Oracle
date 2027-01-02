@@ -24,10 +24,7 @@ namespace TH.Hangfire.Oracle.Sql
 
         public static int Execute(this IDbConnection connection, string sql, object parameters = null, int? commandTimeout = null)
         {
-            using (var command = CreateCommand(connection, sql, parameters, commandTimeout))
-            {
-                return command.ExecuteNonQuery();
-            }
+            return Run(connection, sql, parameters, commandTimeout, command => command.ExecuteNonQuery());
         }
 
         public static void ExecuteForEach<T>(this IDbConnection connection, string sql, IEnumerable<T> rows)
@@ -40,27 +37,26 @@ namespace TH.Hangfire.Oracle.Sql
 
         public static T ExecuteScalar<T>(this IDbConnection connection, string sql, object parameters = null)
         {
-            using (var command = CreateCommand(connection, sql, parameters, null))
-            {
-                return (T)(ConvertTo(typeof(T), command.ExecuteScalar()) ?? default(T));
-            }
+            return Run(connection, sql, parameters, null, command => (T)(ConvertTo(typeof(T), command.ExecuteScalar()) ?? default(T)));
         }
 
         public static List<T> Query<T>(this IDbConnection connection, string sql, object parameters = null)
         {
-            using (var command = CreateCommand(connection, sql, parameters, null))
-            using (var reader = command.ExecuteReader())
+            return Run(connection, sql, parameters, null, command =>
             {
-                var read = IsSingleValue(typeof(T)) ? ReadValue<T> : RowReader<T>(reader);
-                var result = new List<T>();
-
-                while (reader.Read())
+                using (var reader = command.ExecuteReader())
                 {
-                    result.Add(read(reader));
-                }
+                    var read = IsSingleValue(typeof(T)) ? ReadValue<T> : RowReader<T>(reader);
+                    var result = new List<T>();
 
-                return result;
-            }
+                    while (reader.Read())
+                    {
+                        result.Add(read(reader));
+                    }
+
+                    return result;
+                }
+            });
         }
 
         public static T QuerySingle<T>(this IDbConnection connection, string sql, object parameters = null) =>
@@ -68,6 +64,26 @@ namespace TH.Hangfire.Oracle.Sql
 
         public static T QuerySingleOrDefault<T>(this IDbConnection connection, string sql, object parameters = null) =>
             connection.Query<T>(sql, parameters).SingleOrDefault();
+
+        // The public methods that take a connection also accept one that is not open.
+        private static T Run<T>(IDbConnection connection, string sql, object parameters, int? commandTimeout, Func<IDbCommand, T> run)
+        {
+            var wasClosed = connection.State == ConnectionState.Closed;
+
+            try
+            {
+                if (wasClosed) connection.Open();
+
+                using (var command = CreateCommand(connection, sql, parameters, commandTimeout))
+                {
+                    return run(command);
+                }
+            }
+            finally
+            {
+                if (wasClosed) connection.Close();
+            }
+        }
 
         private static IDbCommand CreateCommand(IDbConnection connection, string sql, object parameters, int? commandTimeout)
         {
