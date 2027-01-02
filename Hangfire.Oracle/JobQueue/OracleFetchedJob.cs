@@ -27,13 +27,14 @@ namespace TH.Hangfire.Oracle.JobQueue
         private readonly string _fetchToken;
         private readonly TimeSpan _renewalInterval;
         private readonly Timer _renewalTimer;
+        private readonly Action _onRequeued;
         private readonly object _sync = new object();
         private bool _lost;
         private bool _removedFromQueue;
         private bool _requeued;
         private bool _disposed;
 
-        public OracleFetchedJob(OracleStorage storage, FetchedJob fetchedJob, string fetchToken, TimeSpan invisibilityTimeout)
+        public OracleFetchedJob(OracleStorage storage, FetchedJob fetchedJob, string fetchToken, TimeSpan invisibilityTimeout, Action onRequeued = null)
         {
             if (fetchedJob == null)
             {
@@ -42,6 +43,7 @@ namespace TH.Hangfire.Oracle.JobQueue
 
             _storage = storage ?? throw new ArgumentNullException(nameof(storage));
             _fetchToken = fetchToken ?? throw new ArgumentNullException(nameof(fetchToken));
+            _onRequeued = onRequeued;
             _id = fetchedJob.Id;
             JobId = fetchedJob.JobId.ToString(CultureInfo.InvariantCulture);
             Queue = fetchedJob.Queue;
@@ -89,6 +91,7 @@ namespace TH.Hangfire.Oracle.JobQueue
                 WarnIfLost(ExecuteOnOwnRow("UPDATE HF_JOB_QUEUE SET FETCHED_AT = NULL, FETCH_TOKEN = NULL WHERE ID = :ID AND FETCH_TOKEN = :FETCH_TOKEN"));
 
                 _requeued = true;
+                _onRequeued?.Invoke();
             }
         }
 

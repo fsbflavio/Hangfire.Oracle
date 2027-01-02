@@ -8,6 +8,7 @@ using TH.Hangfire.Oracle.Sql;
 using Hangfire.Common;
 using Hangfire.Logging;
 using TH.Hangfire.Oracle.Entities;
+using TH.Hangfire.Oracle.JobQueue;
 using Hangfire.States;
 using Hangfire.Storage;
 
@@ -22,6 +23,7 @@ namespace TH.Hangfire.Oracle
         private readonly OracleStorage _storage;
 
         private readonly Queue<Action<IDbConnection>> _commandQueue = new Queue<Action<IDbConnection>>();
+        private readonly List<Action> _afterCommit = new List<Action>();
 
         public OracleWriteOnlyTransaction(OracleStorage storage)
         {
@@ -109,6 +111,7 @@ END;
             var persistentQueue = provider.GetJobQueue();
 
             QueueCommand(x => persistentQueue.Enqueue(x, queue, jobId));
+            if (persistentQueue is OracleJobQueue oracleQueue) _afterCommit.Add(() => oracleQueue.NotifyNewJob(queue));
         }
 
         public override void IncrementCounter(string key)
@@ -391,6 +394,8 @@ DELETE FROM HF_LIST
                     command(connection);
                 }
             });
+
+            _afterCommit.ForEach(action => action());
         }
 
         internal void QueueCommand(Action<IDbConnection> action)

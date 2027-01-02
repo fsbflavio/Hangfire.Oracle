@@ -208,8 +208,27 @@ namespace TH.Hangfire.Oracle.Tests
 #pragma warning restore 618
             Assert.True(storage.HasFeature(JobStorageFeatures.ExtendedApi));
             Assert.True(storage.HasFeature(JobStorageFeatures.JobQueueProperty));
-            Assert.False(storage.HasFeature(JobStorageFeatures.Connection.BatchedGetFirstByLowest));
+            Assert.True(storage.HasFeature(JobStorageFeatures.Connection.BatchedGetFirstByLowest));
+            Assert.True(storage.HasFeature(JobStorageFeatures.Connection.GetUtcDateTime));
+            Assert.False(storage.HasFeature(JobStorageFeatures.Transaction.AcquireDistributedLock));
             Assert.Throws<ArgumentNullException>(() => storage.HasFeature(null));
+        }
+
+        // A queue outside the database can hand out a job before its transaction is committed.
+        [Fact]
+        public void Reads_AreLinearizable_UnlessAQueueIsOutsideTheDatabase()
+        {
+            var storage = new OracleStorage(() => new FakeConnection(_ => 0), new OracleStorageOptions { PrepareSchemaIfNecessary = false });
+            Assert.True(storage.LinearizableReads);
+
+            storage.QueueProviders.Add(new ExternalQueueProvider(), new[] { "external" });
+            Assert.False(storage.LinearizableReads);
+        }
+
+        private class ExternalQueueProvider : IPersistentJobQueueProvider
+        {
+            public IPersistentJobQueue GetJobQueue() => throw new NotSupportedException();
+            public IPersistentJobQueueMonitoringApi GetJobQueueMonitoringApi() => throw new NotSupportedException();
         }
 
         [Fact]

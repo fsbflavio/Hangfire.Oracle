@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
+using System.Linq;
 using System.Threading;
 
 using TH.Hangfire.Oracle.Sql;
@@ -14,8 +16,15 @@ namespace TH.Hangfire.Oracle.JobQueue
     {
         private static readonly ILog Logger = LogProvider.GetLogger(typeof(OracleJobQueue));
 
+        private static readonly TimeSpan MinPollInterval = TimeSpan.FromMilliseconds(100);
+
+        // ODP.NET waits forever by default, and a stuck check would keep the other workers waiting for their turn.
+        private static readonly TimeSpan DefaultCheckTimeout = TimeSpan.FromSeconds(30);
+
         private readonly OracleStorage _storage;
         private readonly OracleStorageOptions _options;
+        private readonly ConcurrentDictionary<string, QueuePoller> _pollers = new ConcurrentDictionary<string, QueuePoller>();
+
         public OracleJobQueue(OracleStorage storage, OracleStorageOptions options)
         {
             _storage = storage ?? throw new ArgumentNullException(nameof(storage));
@@ -27,29 +36,45 @@ namespace TH.Hangfire.Oracle.JobQueue
             if (queues == null) throw new ArgumentNullException(nameof(queues));
             if (queues.Length == 0) throw new ArgumentException("Queue array must be non-empty.", nameof(queues));
 
-            while (true)
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Workers that find a job do not wait for their turn, so they stay busy while the queue has work.
+            return TryFetch(queues) ?? PollerFor(queues).Poll(() => TryFetch(queues), PollInterval, cancellationToken);
+        }
+
+        /// <summary>Wakes up the worker that checks the queue. Call it once the job is committed.</summary>
+        public void NotifyNewJob(string queue)
+        {
+            foreach (var poller in _pollers.Values) poller.NotifyNewJob(queue);
+        }
+
+        private TimeSpan PollInterval => _options.QueuePollInterval < MinPollInterval ? MinPollInterval : _options.QueuePollInterval;
+
+        private QueuePoller PollerFor(string[] queues)
+        {
+            var key = string.Join(",", queues.Distinct().OrderBy(queue => queue, StringComparer.Ordinal));
+            return _pollers.GetOrAdd(key, _ => new QueuePoller(queues));
+        }
+
+        private IFetchedJob TryFetch(string[] queues)
+        {
+            var token = Guid.NewGuid().ToString();
+
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                var fetchedJob = _storage.UseConnection(connection => TryFetch(
+                    _options.CommandTimeout.HasValue ? connection : new CommandTimeoutConnection(connection, DefaultCheckTimeout),
+                    queues,
+                    token));
 
-                var token = Guid.NewGuid().ToString();
-                FetchedJob fetchedJob;
-
-                try
-                {
-                    fetchedJob = _storage.UseConnection(connection => TryFetch(connection, queues, token));
-                }
-                catch (DbException ex)
-                {
-                    Logger.ErrorException(ex.Message, ex);
-                    throw;
-                }
-
-                if (fetchedJob != null)
-                {
-                    return new OracleFetchedJob(_storage, fetchedJob, token, _options.InvisibilityTimeout);
-                }
-
-                cancellationToken.WaitHandle.WaitOne(_options.QueuePollInterval);
+                return fetchedJob == null
+                    ? null
+                    : new OracleFetchedJob(_storage, fetchedJob, token, _options.InvisibilityTimeout, () => NotifyNewJob(fetchedJob.Queue));
+            }
+            catch (DbException ex)
+            {
+                Logger.ErrorException(ex.Message, ex);
+                throw;
             }
         }
 

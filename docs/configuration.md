@@ -25,6 +25,17 @@ With a connection string, Hangfire then has a connection pool of its own, so `Ma
 
 With your own connection factory, give it a connection string that the application does not use. Pooled connections stay in the Hangfire schema.
 
+## QueuePollInterval
+
+How often an idle server looks for new jobs. All its workers together make one query in each interval, whatever `WorkerCount` is.
+
+- **Jobs created by the same process** start at once if they use the same storage, which is the normal setup. The interval does not matter.
+- **Jobs created by another process**, such as a website with a separate Hangfire server, can wait for the whole interval. If 15 seconds is too long, use 1 to 5 seconds. One second costs about one small query a second for each server.
+
+Values below 1 second also work. The minimum is 100 milliseconds, and lower values count as that.
+
+Scheduled jobs also depend on [`SchedulePollingInterval`](https://docs.hangfire.io/en/latest/background-methods/calling-methods-with-delay.html), an option of the Hangfire server.
+
 ## InvisibilityTimeout
 
 How long a job stays reserved for a worker that stopped renewing it, for example after a crash. Then another worker runs it.
@@ -33,9 +44,13 @@ A running job is renewed five times in this period, so it can take longer than t
 
 Every server on the same schema needs the same value. With different ones, a server can take a job that is still running on another.
 
+## Clocks
+
+Hangfire compares scheduled and recurring jobs with the clock of the database, as Hangfire.SqlServer does. The delay of a scheduled job is still added to the clock of the application that creates it, so a difference between the two makes the job start that much earlier or later. Keep both synchronized, for example with NTP.
+
 ## CommandTimeout
 
-How long each query can take before it is cancelled, in whole seconds. By default there is no limit, so a stuck query holds its worker. Creating and upgrading the tables is never limited.
+How long each query can take before it is cancelled, in whole seconds. By default there is no limit, so a stuck query holds its worker. The queries that look for new jobs stop after 30 seconds if you do not set a limit. Creating and upgrading the tables is never limited.
 
 Oracle cancels a query with an out-of-band break, so the limit does not always work:
 

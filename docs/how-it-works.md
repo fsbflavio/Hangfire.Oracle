@@ -6,6 +6,8 @@ A worker reserves a job in `HF_JOB_QUEUE` and renews it while the job runs. If t
 
 As in any Hangfire storage, a job can run more than once, for example after a crash. Write jobs that can be repeated safely.
 
+While the queues are empty, one worker of each server checks them and the others wait. A new job from the same process wakes it up. When it finds a job, the next worker takes over and checks at once, so all of them get busy while there is work.
+
 ## Jobs created inside a `TransactionScope`
 
 The job is created outside the caller's transaction:

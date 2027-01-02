@@ -264,10 +264,10 @@ namespace TH.Hangfire.Oracle
       USING (SELECT 1 FROM DUAL) SRC
          ON (S.ID = :ID)
  WHEN MATCHED THEN
-      UPDATE SET DATA = :DATA, LAST_HEART_BEAT = :LAST_HEART_BEAT
+      UPDATE SET DATA = :DATA, LAST_HEART_BEAT = SYS_EXTRACT_UTC (SYSTIMESTAMP)
  WHEN NOT MATCHED THEN
       INSERT (ID, DATA, LAST_HEART_BEAT)
-      VALUES (:ID, :DATA, :LAST_HEART_BEAT)
+      VALUES (:ID, :DATA, SYS_EXTRACT_UTC (SYSTIMESTAMP))
 ",
                     new
                     {
@@ -277,8 +277,7 @@ namespace TH.Hangfire.Oracle
                             WorkerCount = context.WorkerCount,
                             Queues = context.Queues,
                             StartedAt = DateTime.UtcNow,
-                        }, SerializationOption.User)),
-                        LAST_HEART_BEAT = DateTime.UtcNow
+                        }, SerializationOption.User))
                     });
             });
         }
@@ -308,9 +307,9 @@ namespace TH.Hangfire.Oracle
             var updated = _storage.UseConnection(connection =>
                 connection.Execute(
                     " UPDATE HF_SERVER" +
-                    "    SET LAST_HEART_BEAT = :NOW" +
+                    "    SET LAST_HEART_BEAT = SYS_EXTRACT_UTC (SYSTIMESTAMP)" +
                     "  WHERE ID = :ID",
-                    new { NOW = DateTime.UtcNow, ID = serverId }));
+                    new { ID = serverId }));
 
             if (updated == 0)
             {
@@ -329,8 +328,15 @@ namespace TH.Hangfire.Oracle
                 _storage.UseConnection(connection =>
                     connection.Execute(
                         " DELETE FROM HF_SERVER" +
-                        "  WHERE LAST_HEART_BEAT < :TIME_OUT_AT",
-                        new { TIME_OUT_AT = DateTime.UtcNow.Add(timeOut.Negate()) }));
+                        "  WHERE LAST_HEART_BEAT < SYS_EXTRACT_UTC (SYSTIMESTAMP) - NUMTODSINTERVAL (:TIME_OUT, 'SECOND')",
+                        new { TIME_OUT = timeOut.TotalSeconds }));
+        }
+
+        public override DateTime GetUtcDateTime()
+        {
+            return DateTime.SpecifyKind(
+                _storage.UseConnection(connection => connection.ExecuteScalar<DateTime>("SELECT SYS_EXTRACT_UTC (SYSTIMESTAMP) FROM DUAL")),
+                DateTimeKind.Utc);
         }
 
         public override long GetSetCount(string key)
@@ -387,9 +393,19 @@ SELECT VALUE as Value
 
         public override string GetFirstByLowestScoreFromSet(string key, double fromScore, double toScore)
         {
+            return GetFirstByLowestScoreFromSet(key, fromScore, toScore, 1).FirstOrDefault();
+        }
+
+        public override List<string> GetFirstByLowestScoreFromSet(string key, double fromScore, double toScore, int count)
+        {
             if (key == null)
             {
                 throw new ArgumentNullException(nameof(key));
+            }
+
+            if (count <= 0)
+            {
+                throw new ArgumentException("The value must be a positive number.", nameof(count));
             }
 
             if (toScore < fromScore)
@@ -399,16 +415,16 @@ SELECT VALUE as Value
 
             return
                 _storage.UseConnection(connection =>
-                    connection.QuerySingleOrDefault<string>(
+                    connection.Query<string>(
                         @"
 SELECT *
   FROM (  SELECT VALUE AS Value
             FROM HF_SET
            WHERE KEY = :KEY AND SCORE BETWEEN :F AND :T
         ORDER BY SCORE)
- WHERE ROWNUM = 1
+ WHERE ROWNUM <= :COUNT
 ",
-                        new { KEY = key, F = fromScore, T = toScore }));
+                        new { KEY = key, F = fromScore, T = toScore, COUNT = count }));
         }
 
         public override long GetCounter(string key)
