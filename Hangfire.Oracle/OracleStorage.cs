@@ -39,7 +39,9 @@ namespace TH.Hangfire.Oracle
                 { JobStorageFeatures.ExtendedApi, true },
                 { JobStorageFeatures.JobQueueProperty, true },
                 { JobStorageFeatures.Connection.BatchedGetFirstByLowest, true },
-                { JobStorageFeatures.Connection.GetUtcDateTime, true }
+                { JobStorageFeatures.Connection.GetUtcDateTime, true },
+                { JobStorageFeatures.Monitoring.DeletedStateGraphs, true },
+                { JobStorageFeatures.Monitoring.AwaitingJobs, true }
            };
 
         public virtual PersistentJobQueueProviderCollection QueueProviders { get; private set; }

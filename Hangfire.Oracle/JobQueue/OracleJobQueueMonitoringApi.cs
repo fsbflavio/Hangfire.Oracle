@@ -40,34 +40,34 @@ namespace TH.Hangfire.Oracle.JobQueue
 
         public IEnumerable<int> GetEnqueuedJobIds(string queue, int from, int perPage)
         {
-            const string sqlQuery = @"
+            return GetJobIds(queue, from, perPage, "FETCHED_AT IS NULL");
+        }
+
+        public IEnumerable<int> GetFetchedJobIds(string queue, int from, int perPage)
+        {
+            return GetJobIds(queue, from, perPage, "FETCHED_AT IS NOT NULL");
+        }
+
+        private List<int> GetJobIds(string queue, int from, int perPage, string condition)
+        {
+            var sqlQuery = $@"
 SELECT JOB_ID AS JobId
   FROM (SELECT JOB_ID, RANK () OVER (ORDER BY ID) AS RANK
           FROM HF_JOB_QUEUE
-         WHERE QUEUE = :QUEUE)
+         WHERE QUEUE = :QUEUE AND {condition})
  WHERE RANK BETWEEN :S AND :E
+ORDER BY RANK
 ";
 
             return _storage.UseConnection(connection =>
                 connection.Query<int>(sqlQuery, new { QUEUE = queue, S = from + 1, E = from + perPage }));
         }
 
-        public IEnumerable<int> GetFetchedJobIds(string queue, int from, int perPage)
-        {
-            return Enumerable.Empty<int>();
-        }
-
         public EnqueuedAndFetchedCountDto GetEnqueuedAndFetchedCount(string queue)
         {
-            return _storage.UseConnection(connection =>
-            {
-                var result = connection.QuerySingle<int>("SELECT COUNT(ID) FROM HF_JOB_QUEUE WHERE QUEUE = :QUEUE", new { QUEUE = queue });
-
-                return new EnqueuedAndFetchedCountDto
-                {
-                    EnqueuedCount = result
-                };
-            });
+            return _storage.UseConnection(connection => connection.QuerySingle<EnqueuedAndFetchedCountDto>(
+                "SELECT COUNT (*) - COUNT (FETCHED_AT) AS EnqueuedCount, COUNT (FETCHED_AT) AS FetchedCount FROM HF_JOB_QUEUE WHERE QUEUE = :QUEUE",
+                new { QUEUE = queue }));
         }
     }
 }

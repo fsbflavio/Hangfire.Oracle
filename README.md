@@ -112,6 +112,10 @@ More in [Configuration](docs/configuration.md): permissions, your own connection
 
 The job is created outside your transaction, so it stays even if you roll back. [Details](docs/how-it-works.md#jobs-created-inside-a-transactionscope)
 
+### Upgrading from 1.8.25.4 or earlier
+
+The first start adds an index to `HF_JOB`, which blocks writes to that table while it is created, and a small table with the version. If you have many jobs, [you can do it by hand first](docs/upgrading.md#upgrading-from-18254-or-earlier).
+
 ### Upgrading from 1.8.21.1 or earlier
 
 The first start changes the lock table. [Read this before you update](docs/upgrading.md).

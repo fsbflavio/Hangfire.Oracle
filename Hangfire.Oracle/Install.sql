@@ -223,3 +223,10 @@ NOPARALLEL
 MONITORING;
 
 ALTER TABLE HF_LIST ADD CONSTRAINT HF_LIST_PK PRIMARY KEY (ID) USING INDEX ENABLE VALIDATE;
+
+-- ----------------------------
+-- Table structure for `Schema`
+-- ----------------------------
+
+-- The row is created with the table, so it does not depend on a commit.
+CREATE TABLE HF_SCHEMA (VERSION NOT NULL) AS SELECT CAST (2 AS NUMBER (10)) FROM DUAL;

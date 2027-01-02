@@ -60,16 +60,56 @@ namespace TH.Hangfire.Oracle
             }
 
             UpgradeDistributedLockTable(connection);
+
+            if (GetVersion(connection) < 2) UpgradeToVersion2(connection);
         }
 
-        // Hangfire works without the indexes, only slower, so a failure here does not prevent the start.
         private static void InstallMissingIndexes(IDbConnection connection)
         {
             Log.Info("Start installing Hangfire Indexes...");
 
+            if (TryCreateObjects(
+                connection,
+                "Hangfire.Oracle.InstallIndexes.sql",
+                "Could not create the Hangfire indexes. Run InstallIndexes.sql as the owner of the tables."))
+            {
+                Log.Info("Hangfire Indexes installed.");
+            }
+        }
+
+        private static void UpgradeToVersion2(IDbConnection connection)
+        {
+            Log.Info("Start upgrading the Hangfire tables to version 2...");
+
+            if (TryCreateObjects(
+                connection,
+                "Hangfire.Oracle.UpgradeToVersion2.sql",
+                "Could not upgrade the Hangfire tables to version 2. Run UpgradeToVersion2.sql as the owner of the tables. " +
+                "If it was already run, this user cannot see the HF_SCHEMA table."))
+            {
+                Log.Info("Hangfire tables upgraded to version 2.");
+            }
+        }
+
+        // Tables created before the version was stored do not have HF_SCHEMA.
+        private static int GetVersion(IDbConnection connection)
+        {
+            try
+            {
+                return connection.ExecuteScalar<int>("SELECT MAX (VERSION) FROM HF_SCHEMA");
+            }
+            catch (OracleException ex) when (ex.Number == TableDoesNotExist)
+            {
+                return 1;
+            }
+        }
+
+        // Hangfire works without these objects, only slower, so a failure here does not prevent the start.
+        private static bool TryCreateObjects(IDbConnection connection, string script, string failure)
+        {
             var elapsed = Stopwatch.StartNew();
 
-            foreach (var statement in GetStatements("Hangfire.Oracle.InstallIndexes.sql"))
+            foreach (var statement in GetStatements(script))
             {
                 while (true)
                 {
@@ -80,7 +120,7 @@ namespace TH.Hangfire.Oracle
                     }
                     catch (OracleException ex) when (ex.Number == ObjectNameAlreadyUsed || ex.Number == ColumnsAlreadyIndexed)
                     {
-                        Log.Debug($"Index already exists: {ex.Message}");
+                        Log.Debug($"Already exists: {ex.Message}");
                         break;
                     }
                     catch (OracleException ex) when (ex.Number == ResourceBusy && elapsed.Elapsed < DdlRetryTimeout)
@@ -89,13 +129,13 @@ namespace TH.Hangfire.Oracle
                     }
                     catch (OracleException ex)
                     {
-                        Log.WarnException("Could not create the Hangfire indexes. Run InstallIndexes.sql as the owner of the tables.", ex);
-                        return;
+                        Log.WarnException(failure, ex);
+                        return false;
                     }
                 }
             }
 
-            Log.Info("Hangfire Indexes installed.");
+            return true;
         }
 
         private static void UpgradeDistributedLockTable(IDbConnection connection)

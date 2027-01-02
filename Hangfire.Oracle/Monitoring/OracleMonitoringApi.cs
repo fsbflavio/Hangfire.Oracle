@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.Linq;
 
 using TH.Hangfire.Oracle.Sql;
@@ -15,7 +16,7 @@ using Hangfire.Storage.Monitoring;
 
 namespace TH.Hangfire.Oracle.Monitoring
 {
-    internal class OracleMonitoringApi : IMonitoringApi
+    internal class OracleMonitoringApi : JobStorageMonitor
     {
         private readonly OracleStorage _storage;
         private readonly int? _jobListLimit;
@@ -26,7 +27,7 @@ namespace TH.Hangfire.Oracle.Monitoring
             _jobListLimit = jobListLimit;
         }
 
-        public IList<QueueWithTopEnqueuedJobsDto> Queues()
+        public override IList<QueueWithTopEnqueuedJobsDto> Queues()
         {
             var tuples = _storage.QueueProviders
                 .Select(x => x.GetJobQueueMonitoringApi())
@@ -55,7 +56,7 @@ namespace TH.Hangfire.Oracle.Monitoring
             return result;
         }
 
-        public IList<ServerDto> Servers()
+        public override IList<ServerDto> Servers()
         {
             return UseConnection<IList<ServerDto>>(connection =>
             {
@@ -81,7 +82,7 @@ namespace TH.Hangfire.Oracle.Monitoring
             });
         }
 
-        public JobDetailsDto JobDetails(string jobId)
+        public override JobDetailsDto JobDetails(string jobId)
         {
             if (!JobId.TryParse(jobId, out var id))
             {
@@ -135,21 +136,34 @@ namespace TH.Hangfire.Oracle.Monitoring
                     StateName = x.Name,
                     CreatedAt = x.CreatedAt,
                     Reason = x.Reason,
-                    Data = new Dictionary<string, string>(SerializationHelper.Deserialize<Dictionary<string, string>>(x.Data, SerializationOption.User), StringComparer.OrdinalIgnoreCase),
+                    Data = DeserializeStateData(x.Data),
                 }).ToList();
+
+                var job = DeserializeJob(sqlJob, out var invocationData, out var loadException);
+
+                // The dashboard shows the parameters with this prefix when it cannot load the job.
+                if (job == null)
+                {
+                    jobParameters["DBG_Type"] = invocationData?.Type;
+                    jobParameters["DBG_Method"] = invocationData?.Method;
+                    jobParameters["DBG_Args"] = invocationData?.Arguments;
+                    jobParameters["DBG_Exception"] = (loadException?.InnerException ?? loadException)?.Message;
+                }
 
                 return new JobDetailsDto
                 {
                     CreatedAt = sqlJob.CreatedAt,
                     ExpireAt = sqlJob.ExpireAt,
-                    Job = DeserializeJob(sqlJob.InvocationData, sqlJob.Arguments),
+                    Job = job,
+                    InvocationData = invocationData,
+                    LoadException = loadException,
                     History = jobStates,
                     Properties = jobParameters
                 };
             });
         }
 
-        public StatisticsDto GetStatistics()
+        public override StatisticsDto GetStatistics()
         {
             const string jobQuery = "SELECT COUNT(ID) FROM HF_JOB WHERE STATE_NAME = :STATE_NAME";
             const string succeededQuery = @"
@@ -174,7 +188,9 @@ namespace TH.Hangfire.Oracle.Monitoring
                         Servers = connection.ExecuteScalar<int>("SELECT COUNT(ID) FROM HF_SERVER"),
                         Succeeded = connection.ExecuteScalar<int>(succeededQuery, new { KEY = "stats:succeeded" }),
                         Deleted = connection.ExecuteScalar<int>(succeededQuery, new { KEY = "stats:deleted" }),
-                        Recurring = connection.ExecuteScalar<int>("SELECT COUNT(*) FROM HF_SET WHERE KEY = 'recurring-jobs'")
+                        Awaiting = connection.ExecuteScalar<int>(jobQuery, new { STATE_NAME = AwaitingState.StateName }),
+                        Recurring = connection.ExecuteScalar<int>("SELECT COUNT(*) FROM HF_SET WHERE KEY = 'recurring-jobs'"),
+                        Retries = connection.ExecuteScalar<int>("SELECT COUNT(*) FROM HF_SET WHERE KEY = 'retries'")
                     });
 
             statistics.Queues = _storage.QueueProviders
@@ -184,7 +200,7 @@ namespace TH.Hangfire.Oracle.Monitoring
             return statistics;
         }
 
-        public JobList<EnqueuedJobDto> EnqueuedJobs(string queue, int from, int perPage)
+        public override JobList<EnqueuedJobDto> EnqueuedJobs(string queue, int from, int perPage)
         {
             var queueApi = GetQueueApi(queue);
             var enqueuedJobIds = queueApi.GetEnqueuedJobIds(queue, from, perPage);
@@ -192,7 +208,7 @@ namespace TH.Hangfire.Oracle.Monitoring
             return UseConnection(connection => EnqueuedJobs(connection, enqueuedJobIds));
         }
 
-        public JobList<FetchedJobDto> FetchedJobs(string queue, int from, int perPage)
+        public override JobList<FetchedJobDto> FetchedJobs(string queue, int from, int perPage)
         {
             var queueApi = GetQueueApi(queue);
             var fetchedJobIds = queueApi.GetFetchedJobIds(queue, from, perPage);
@@ -200,75 +216,115 @@ namespace TH.Hangfire.Oracle.Monitoring
             return UseConnection(connection => FetchedJobs(connection, fetchedJobIds));
         }
 
-        public JobList<ProcessingJobDto> ProcessingJobs(int from, int count)
+        public override JobList<ProcessingJobDto> ProcessingJobs(int from, int count)
         {
-            return UseConnection(connection => GetJobs(
-                connection,
-                from, count,
-                ProcessingState.StateName,
-                (sqlJob, job, stateData) => new ProcessingJobDto
+            return GetJobs(from, count, ProcessingState.StateName, job => new ProcessingJobDto
                 {
-                    Job = job,
-                    ServerId = stateData.ContainsKey("ServerId") ? stateData["ServerId"] : stateData["ServerName"],
-                    StartedAt = JobHelper.DeserializeDateTime(stateData["StartedAt"]),
-                }));
+                    Job = job.Job,
+                    InvocationData = job.InvocationData,
+                    LoadException = job.LoadException,
+                    StateData = job.StateData,
+                    InProcessingState = true,
+                    ServerId = job.StateValue("ServerId") ?? job.StateValue("ServerName"),
+                    StartedAt = job.StateDate("StartedAt")
+                });
         }
 
-        public JobList<ScheduledJobDto> ScheduledJobs(int from, int count)
+        public override JobList<ScheduledJobDto> ScheduledJobs(int from, int count)
         {
-            return UseConnection(connection => GetJobs(connection, from, count, ScheduledState.StateName,
-                (sqlJob, job, stateData) => new ScheduledJobDto
+            return GetJobs(from, count, ScheduledState.StateName, job => new ScheduledJobDto
                 {
-                    Job = job,
-                    EnqueueAt = JobHelper.DeserializeDateTime(stateData["EnqueueAt"]),
-                    ScheduledAt = JobHelper.DeserializeDateTime(stateData["ScheduledAt"])
-                }));
+                    Job = job.Job,
+                    InvocationData = job.InvocationData,
+                    LoadException = job.LoadException,
+                    StateData = job.StateData,
+                    InScheduledState = true,
+                    EnqueueAt = JobHelper.DeserializeNullableDateTime(job.StateValue("EnqueueAt")) ?? DateTime.MinValue,
+                    ScheduledAt = job.StateDate("ScheduledAt")
+                });
         }
 
-        public JobList<SucceededJobDto> SucceededJobs(int from, int count)
+        public override JobList<SucceededJobDto> SucceededJobs(int from, int count)
         {
-            return UseConnection(connection => GetJobs(connection, from, count, SucceededState.StateName,
-                (sqlJob, job, stateData) => new SucceededJobDto
+            return GetJobs(from, count, SucceededState.StateName, job => new SucceededJobDto
                 {
-                    Job = job,
-                    Result = stateData.ContainsKey("Result") ? stateData["Result"] : null,
-                    TotalDuration = stateData.ContainsKey("PerformanceDuration") && stateData.ContainsKey("Latency")
-                        ? (long?)long.Parse(stateData["PerformanceDuration"]) + (long?)long.Parse(stateData["Latency"])
-                        : null,
-                    SucceededAt = JobHelper.DeserializeNullableDateTime(stateData["SucceededAt"])
-                }));
+                    Job = job.Job,
+                    InvocationData = job.InvocationData,
+                    LoadException = job.LoadException,
+                    StateData = job.StateData,
+                    InSucceededState = true,
+                    Result = job.StateValue("Result"),
+                    TotalDuration = job.StateValue("PerformanceDuration") != null && job.StateValue("Latency") != null
+                        ? long.Parse(job.StateValue("PerformanceDuration"), CultureInfo.InvariantCulture) + long.Parse(job.StateValue("Latency"), CultureInfo.InvariantCulture)
+                        : (long?)null,
+                    SucceededAt = job.StateDate("SucceededAt")
+                });
         }
 
-        public JobList<FailedJobDto> FailedJobs(int from, int count)
+        public override JobList<FailedJobDto> FailedJobs(int from, int count)
         {
-            return UseConnection(connection => GetJobs(connection, from, count, FailedState.StateName,
-                (sqlJob, job, stateData) => new FailedJobDto
+            return GetJobs(from, count, FailedState.StateName, job => new FailedJobDto
                 {
-                    Job = job,
-                    Reason = sqlJob.StateReason,
-                    ExceptionDetails = stateData["ExceptionDetails"],
-                    ExceptionMessage = stateData["ExceptionMessage"],
-                    ExceptionType = stateData["ExceptionType"],
-                    FailedAt = JobHelper.DeserializeNullableDateTime(stateData["FailedAt"])
-                }));
+                    Job = job.Job,
+                    InvocationData = job.InvocationData,
+                    LoadException = job.LoadException,
+                    StateData = job.StateData,
+                    InFailedState = true,
+                    Reason = job.Row.StateReason,
+                    ExceptionDetails = job.StateValue("ExceptionDetails"),
+                    ExceptionMessage = job.StateValue("ExceptionMessage"),
+                    ExceptionType = job.StateValue("ExceptionType"),
+                    FailedAt = job.StateDate("FailedAt")
+                });
         }
 
-        public JobList<DeletedJobDto> DeletedJobs(int from, int count)
+        public override JobList<DeletedJobDto> DeletedJobs(int from, int count)
         {
-            return UseConnection(connection => GetJobs(connection, from, count, DeletedState.StateName,
-                (sqlJob, job, stateData) => new DeletedJobDto
+            return GetJobs(from, count, DeletedState.StateName, job => new DeletedJobDto
                 {
-                    Job = job,
-                    DeletedAt = JobHelper.DeserializeNullableDateTime(stateData["DeletedAt"])
-                }));
+                    Job = job.Job,
+                    InvocationData = job.InvocationData,
+                    LoadException = job.LoadException,
+                    StateData = job.StateData,
+                    InDeletedState = true,
+                    DeletedAt = job.StateDate("DeletedAt")
+                });
         }
 
-        public long ScheduledCount()
+        public override JobList<AwaitingJobDto> AwaitingJobs(int from, int count)
+        {
+            var jobs = GetJobs(from, count, AwaitingState.StateName, job => new AwaitingJobDto
+                {
+                    Job = job.Job,
+                    InvocationData = job.InvocationData,
+                    LoadException = job.LoadException,
+                    StateData = job.StateData,
+                    InAwaitingState = true,
+                    AwaitingAt = job.Row.StateChanged
+                });
+
+            long? ParentOf(AwaitingJobDto job) =>
+                job != null && job.StateData.TryGetValue("ParentId", out var value) && JobId.TryParse(value, out var id) ? id : (long?)null;
+
+            var parentIds = jobs.Select(job => ParentOf(job.Value)).Where(id => id.HasValue).Distinct().ToList();
+            var parents = UseConnection(connection => connection.Query<ParentJob>(
+                "SELECT ID AS Id, STATE_NAME AS StateName FROM HF_JOB WHERE ID IN :IDS",
+                new { IDS = parentIds })).ToDictionary(parent => parent.Id, parent => parent.StateName);
+
+            foreach (var job in jobs)
+            {
+                if (ParentOf(job.Value) is long id && parents.TryGetValue(id, out var stateName)) job.Value.ParentStateName = stateName;
+            }
+
+            return jobs;
+        }
+
+        public override long ScheduledCount()
         {
             return UseConnection(connection => GetNumberOfJobsByStateName(connection, ScheduledState.StateName));
         }
 
-        public long EnqueuedCount(string queue)
+        public override long EnqueuedCount(string queue)
         {
             var queueApi = GetQueueApi(queue);
             var counters = queueApi.GetEnqueuedAndFetchedCount(queue);
@@ -276,7 +332,7 @@ namespace TH.Hangfire.Oracle.Monitoring
             return counters.EnqueuedCount ?? 0;
         }
 
-        public long FetchedCount(string queue)
+        public override long FetchedCount(string queue)
         {
             var queueApi = GetQueueApi(queue);
             var counters = queueApi.GetEnqueuedAndFetchedCount(queue);
@@ -284,44 +340,59 @@ namespace TH.Hangfire.Oracle.Monitoring
             return counters.FetchedCount ?? 0;
         }
 
-        public long FailedCount()
+        public override long FailedCount()
         {
             return UseConnection(connection => GetNumberOfJobsByStateName(connection, FailedState.StateName));
         }
 
-        public long ProcessingCount()
+        public override long ProcessingCount()
         {
             return UseConnection(connection => GetNumberOfJobsByStateName(connection, ProcessingState.StateName));
         }
 
-        public long SucceededListCount()
+        public override long SucceededListCount()
         {
             return UseConnection(connection => GetNumberOfJobsByStateName(connection, SucceededState.StateName));
         }
 
-        public long DeletedListCount()
+        public override long DeletedListCount()
         {
             return UseConnection(connection => GetNumberOfJobsByStateName(connection, DeletedState.StateName));
         }
 
-        public IDictionary<DateTime, long> SucceededByDatesCount()
+        public override long AwaitingCount()
+        {
+            return UseConnection(connection => GetNumberOfJobsByStateName(connection, AwaitingState.StateName));
+        }
+
+        public override IDictionary<DateTime, long> SucceededByDatesCount()
         {
             return UseConnection(connection => GetTimelineStats(connection, "succeeded"));
         }
 
-        public IDictionary<DateTime, long> FailedByDatesCount()
+        public override IDictionary<DateTime, long> FailedByDatesCount()
         {
             return UseConnection(connection => GetTimelineStats(connection, "failed"));
         }
 
-        public IDictionary<DateTime, long> HourlySucceededJobs()
+        public override IDictionary<DateTime, long> DeletedByDatesCount()
+        {
+            return UseConnection(connection => GetTimelineStats(connection, "deleted"));
+        }
+
+        public override IDictionary<DateTime, long> HourlySucceededJobs()
         {
             return UseConnection(connection => GetHourlyTimelineStats(connection, "succeeded"));
         }
 
-        public IDictionary<DateTime, long> HourlyFailedJobs()
+        public override IDictionary<DateTime, long> HourlyFailedJobs()
         {
             return UseConnection(connection => GetHourlyTimelineStats(connection, "failed"));
+        }
+
+        public override IDictionary<DateTime, long> HourlyDeletedJobs()
+        {
+            return UseConnection(connection => GetHourlyTimelineStats(connection, "deleted"));
         }
 
         private T UseConnection<T>(Func<IDbConnection, T> action)
@@ -347,73 +418,95 @@ namespace TH.Hangfire.Oracle.Monitoring
             return monitoringApi;
         }
 
-        private static JobList<TDto> GetJobs<TDto>(IDbConnection connection, int from, int count, string stateName,
-            Func<SqlJob, Job, Dictionary<string, string>, TDto> selector)
+        private const string JobColumns = @"
+       J.ID              AS Id
+      ,J.STATE_NAME      AS StateName
+      ,J.INVOCATION_DATA AS InvocationData
+      ,J.ARGUMENTS       AS Arguments
+      ,J.CREATED_AT      AS CreatedAt
+      ,J.EXPIRE_AT       AS ExpireAt
+      ,S.REASON          AS StateReason
+      ,S.DATA            AS StateData
+      ,S.CREATED_AT      AS StateChanged";
+
+        private JobList<TDto> GetJobs<TDto>(int from, int count, string stateName, Func<LoadedJob, TDto> selector)
         {
+            // The page is chosen from the index alone, before the large columns are read.
             const string jobsSql = @"
-SELECT Id
-      ,StateId
-      ,StateName
-      ,InvocationData
-      ,Arguments
-      ,CreatedAt
-      ,ExpireAt
-      ,StateReason
-      ,StateData
-  FROM (SELECT J.ID                                             AS Id
-              ,J.STATE_ID                                       AS StateId
-              ,J.STATE_NAME                                     AS StateName
-              ,J.INVOCATION_DATA                                AS InvocationData
-              ,J.ARGUMENTS                                      AS Arguments
-              ,J.CREATED_AT                                     AS CreatedAt
-              ,J.EXPIRE_AT                                      AS ExpireAt
-              ,S.REASON                                         AS StateReason
-              ,S.DATA                                           AS StateData
-              ,RANK () OVER (ORDER BY J.ID DESC) AS RANK
-          FROM HF_JOB J LEFT JOIN HF_JOB_STATE S ON J.STATE_ID = S.ID
-         WHERE J.STATE_NAME = :STATE_NAME
-                                         )
- WHERE RANK BETWEEN :S AND :E
+SELECT " + JobColumns + @"
+  FROM (SELECT ID, ROW_NUMBER () OVER (ORDER BY ID DESC) AS POSITION
+          FROM HF_JOB
+         WHERE STATE_NAME = :STATE_NAME) P
+  JOIN HF_JOB J ON J.ID = P.ID
+  LEFT JOIN HF_JOB_STATE S ON S.ID = J.STATE_ID
+ WHERE P.POSITION BETWEEN :S AND :E
+ORDER BY P.POSITION
 ";
 
-            var jobs = connection.Query<SqlJob>(jobsSql, new { STATE_NAME = stateName, S = from + 1, E = from + count }).ToList();
-
-            return DeserializeJobs(jobs, selector);
+            return UseConnection(connection => LoadJobs(
+                connection.Query<SqlJob>(jobsSql, new { STATE_NAME = stateName, S = from + 1, E = from + count }),
+                selector));
         }
 
-        private static JobList<TDto> DeserializeJobs<TDto>(ICollection<SqlJob> jobs, Func<SqlJob, Job, Dictionary<string, string>, TDto> selector)
+        private static JobList<TDto> LoadJobs<TDto>(IEnumerable<SqlJob> rows, Func<LoadedJob, TDto> selector)
         {
-            var result = new List<KeyValuePair<string, TDto>>(jobs.Count);
-
-            foreach (var job in jobs)
-            {
-                var deserializedData = SerializationHelper.Deserialize<Dictionary<string,string>>(job.StateData, SerializationOption.User);
-
-                var stateData = deserializedData != null
-                    ? new Dictionary<string, string>(deserializedData, StringComparer.OrdinalIgnoreCase)
-                    : null;
-
-                var dto = selector(job, DeserializeJob(job.InvocationData, job.Arguments), stateData);
-
-                result.Add(new KeyValuePair<string, TDto>(job.Id.ToString(), dto));
-            }
-
-            return new JobList<TDto>(result);
+            return new JobList<TDto>(rows.Select(row => new KeyValuePair<string, TDto>(
+                row.Id.ToString(CultureInfo.InvariantCulture),
+                // The dashboard shows a job without a value as expired.
+                row.InvocationData == null ? default(TDto) : selector(new LoadedJob(row)))));
         }
 
-        private static Job DeserializeJob(string invocationData, string arguments)
+        private static Job DeserializeJob(SqlJob row, out InvocationData data, out JobLoadException loadException)
         {
-            var data = SerializationHelper.Deserialize<InvocationData>(invocationData, SerializationOption.User);
-            data.Arguments = arguments;
+            loadException = null;
+            data = row.InvocationData == null ? null : SerializationHelper.Deserialize<InvocationData>(row.InvocationData, SerializationOption.User);
+            if (data == null) return null;
+
+            data.Arguments = row.Arguments;
 
             try
             {
                 return data.DeserializeJob();
             }
-            catch (JobLoadException)
+            catch (JobLoadException ex)
             {
+                loadException = ex;
                 return null;
             }
+        }
+
+        private static Dictionary<string, string> DeserializeStateData(string data)
+        {
+            var values = string.IsNullOrEmpty(data) ? null : SerializationHelper.Deserialize<Dictionary<string, string>>(data, SerializationOption.User);
+            return new Dictionary<string, string>(values ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>A job whose class may be unknown to this application, and whose state may have no data.</summary>
+        private class LoadedJob
+        {
+            public LoadedJob(SqlJob row)
+            {
+                Row = row;
+                Job = DeserializeJob(row, out var invocationData, out var loadException);
+                InvocationData = invocationData;
+                LoadException = loadException;
+                StateData = DeserializeStateData(row.StateData);
+            }
+
+            public SqlJob Row { get; }
+            public Job Job { get; }
+            public InvocationData InvocationData { get; }
+            public JobLoadException LoadException { get; }
+            public Dictionary<string, string> StateData { get; }
+
+            public string StateValue(string name) => StateData.TryGetValue(name, out var value) ? value : null;
+            public DateTime? StateDate(string name) => JobHelper.DeserializeNullableDateTime(StateValue(name)) ?? Row.StateChanged;
+        }
+
+        private class ParentJob
+        {
+            public long Id { get; set; }
+            public string StateName { get; set; }
         }
 
         private static Dictionary<DateTime, long> GetTimelineStats(IDbConnection connection, string type)
@@ -454,62 +547,51 @@ SELECT Id
 
         private static JobList<EnqueuedJobDto> EnqueuedJobs(IDbConnection connection, IEnumerable<int> jobIds)
         {
-            var enumerable = jobIds as int[] ?? jobIds.ToArray();
-            var enqueuedJobsSql = @"
- SELECT J.ID AS Id, J.STATE_ID AS StateId, J.STATE_NAME AS StateName, J.INVOCATION_DATA AS InvocationData, J.ARGUMENTS AS Arguments, J.CREATED_AT AS CreatedAt, J.EXPIRE_AT AS ExpireAt, S.REASON AS StateReason, S.DATA AS StateData
-   FROM HF_JOB J
- LEFT JOIN HF_JOB_STATE S 
-     ON S.ID = J.STATE_ID
-  WHERE J.ID in :JOB_IDS";
-
-            if (!enumerable.Any())
+            return LoadJobs(GetQueuedJobs(connection, jobIds), job =>
             {
-                return new JobList<EnqueuedJobDto>(new List<KeyValuePair<string, EnqueuedJobDto>>(0));
-            }
+                var isEnqueued = job.Row.StateName == EnqueuedState.StateName;
 
-            var jobsById = connection.Query<SqlJob>(enqueuedJobsSql, new { JOB_IDS = enumerable }).ToDictionary(x => x.Id);
-            var jobs = enumerable.Where(jobsById.ContainsKey).Select(id => jobsById[id]).ToList();
-
-            return DeserializeJobs(jobs,
-                (sqlJob, job, stateData) => new EnqueuedJobDto
+                return new EnqueuedJobDto
                 {
-                    Job = job,
-                    State = sqlJob.StateName,
-                    EnqueuedAt = sqlJob.StateName == EnqueuedState.StateName
-                        ? JobHelper.DeserializeNullableDateTime(stateData["EnqueuedAt"])
-                        : null
-                });
+                    Job = job.Job,
+                    InvocationData = job.InvocationData,
+                    LoadException = job.LoadException,
+                    StateData = job.StateData,
+                    State = job.Row.StateName,
+                    InEnqueuedState = isEnqueued,
+                    EnqueuedAt = isEnqueued ? job.StateDate("EnqueuedAt") : null
+                };
+            });
         }
 
         private static JobList<FetchedJobDto> FetchedJobs(IDbConnection connection, IEnumerable<int> jobIds)
         {
-            const string fetchedJobsSql = @"
- SELECT J.ID AS Id, J.STATE_ID AS StateId, J.STATE_NAME AS StateName, J.INVOCATION_DATA AS InvocationData, J.ARGUMENTS AS Arguments, J.CREATED_AT AS CreatedAt, J.EXPIRE_AT AS ExpireAt, S.REASON AS StateReason, S.DATA AS StateData 
-   FROM HF_JOB J
- LEFT JOIN HF_JOB_STATE S ON S.ID = J.STATE_ID
-  WHERE J.ID IN :JOB_IDS";
-
-            var ids = jobIds.ToArray();
-
-            if (ids.Length == 0)
+            return LoadJobs(GetQueuedJobs(connection, jobIds), job => new FetchedJobDto
             {
-                return new JobList<FetchedJobDto>(new List<KeyValuePair<string, FetchedJobDto>>(0));
-            }
+                Job = job.Job,
+                InvocationData = job.InvocationData,
+                LoadException = job.LoadException,
+                State = job.Row.StateName,
+                FetchedAt = job.Row.FetchedAt
+            });
+        }
 
-            var jobs = connection.Query<SqlJob>(fetchedJobsSql, new { JOB_IDS = ids }).ToList();
+        // In the order of the given ids, which is the order of the queue.
+        private static IEnumerable<SqlJob> GetQueuedJobs(IDbConnection connection, IEnumerable<int> jobIds)
+        {
+            const string jobsSql = @"
+SELECT " + JobColumns + @"
+      ,(SELECT MAX (Q.FETCHED_AT) FROM HF_JOB_QUEUE Q WHERE Q.JOB_ID = J.ID) AS FetchedAt
+  FROM HF_JOB J
+  LEFT JOIN HF_JOB_STATE S ON S.ID = J.STATE_ID
+ WHERE J.ID IN :JOB_IDS
+";
 
-            var result = new List<KeyValuePair<string, FetchedJobDto>>(jobs.Count);
+            var ids = jobIds.ToList();
+            if (ids.Count == 0) return Enumerable.Empty<SqlJob>();
 
-            foreach (var job in jobs)
-            {
-                result.Add(new KeyValuePair<string, FetchedJobDto>(job.Id.ToString(), new FetchedJobDto
-                {
-                    Job = DeserializeJob(job.InvocationData, job.Arguments),
-                    State = job.StateName,
-                }));
-            }
-
-            return new JobList<FetchedJobDto>(result);
+            var jobsById = connection.Query<SqlJob>(jobsSql, new { JOB_IDS = ids }).ToDictionary(x => x.Id);
+            return ids.Where(jobsById.ContainsKey).Select(id => jobsById[id]);
         }
 
         private static Dictionary<DateTime, long> GetHourlyTimelineStats(IDbConnection connection, string type)
